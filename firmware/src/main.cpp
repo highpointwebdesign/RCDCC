@@ -794,6 +794,10 @@ bool applySystemCommandPayload(const String& payload) {
     Serial.printf("{\"status\":\"control_profile\",\"mode\":\"%s\",\"hz\":%u}\n",
                   sampleProfile ? "sample" : "legacy",
                   static_cast<unsigned>(getControlLoopRateHz()));
+    
+    // Add LED flash feedback to confirm the profile change
+    startLedBlink();
+    
     return true;
   }
 

@@ -64,7 +64,15 @@ document.addEventListener('DOMContentLoaded', applySafeAreaInsets);
 
 // Warn about unsaved changes when leaving the page
 window.addEventListener('beforeunload', function(event) {
-    return;
+    // Check if we're in the lights section with unsaved changes
+    const currentSection = document.querySelector('section.page-section:not([style*="display:none"])');
+    const isInLightsSection = currentSection?.id === 'lights';
+    
+    if (isInLightsSection && (_isLightingProfileLookDirty || lightingGroupsDirty)) {
+        event.preventDefault();
+        event.returnValue = '';
+        return '';
+    }
 });
 
         // Hide Android navigation bar (immersive mode)
@@ -90,8 +98,8 @@ window.addEventListener('beforeunload', function(event) {
         // ==================== Version Configuration ====================
         // Keep this value human-readable for the About screen.
         // `node build-version.js` refreshes these constants from package.json before builds.
-        const APP_VERSION = '1.1.1004';
-        const BUILD_DATE = '2026-04-20';
+        const APP_VERSION = '1.1.1027';
+        const BUILD_DATE = '2026-10-04';
         
         // BLE manager is optional and only available when bluetooth.js is loaded.
         const bleManager = window.BluetoothManager ? new window.BluetoothManager() : null;
@@ -115,13 +123,13 @@ window.addEventListener('beforeunload', function(event) {
         const GARAGE_STORAGE_KEY = 'rcdcc_garage_vehicles';
         const DEBUG_MODE_STORAGE_KEY = 'settings_debug_mode_enabled';
         const VEHICLE_QUICK_SECTIONS = ['tuning', 'fpv'];
-        const VEHICLE_CONNECTION_REQUIRED_SECTIONS = ['tuning', 'fpv'];
+        const VEHICLE_CONNECTION_REQUIRED_SECTIONS = ['tuning', 'lights', 'fpv'];
 
         // ==================== Phase 6: Dance Mode ====================
         const DANCE_TILT_INTERVAL_MS = 50; // ~20Hz
-        const DANCE_TILT_FULL_SCALE_DEG = 60;
-        const DANCE_DEADZONE_MIN_DEG = 0;
-        const DANCE_DEADZONE_MAX_DEG = 16;
+        const DANCE_TILT_FULL_SCALE_DEG = 45;
+        const DANCE_DEADZONE_MIN_DEG = 1;
+        const DANCE_DEADZONE_MAX_DEG = 15;
         const DANCE_DEADZONE_STEP = 1;
         const DANCE_DEADZONE_DEFAULT_DEG = 6;
         const DANCE_DEADZONE_STORAGE_KEY = 'danceModeDeadzoneDeg';
@@ -186,16 +194,6 @@ window.addEventListener('beforeunload', function(event) {
             el.setAttribute('aria-label', connectedLabel || '--');
         }
 
-        function setDashboardSuspensionStatusTone(isPaused) {
-            const statusEl = document.getElementById('dashboardSuspendSuspensionLink');
-            if (!statusEl) return;
-
-            statusEl.classList.remove('dashboard-suspension-status-active', 'dashboard-suspension-status-paused');
-            if (!isBleConnected()) return;
-
-            statusEl.classList.add(isPaused ? 'dashboard-suspension-status-paused' : 'dashboard-suspension-status-active');
-        }
-
         function updateDashboardVehicleName(name = null) {
             if (!isBleConnected()) {
                 setDashboardQuickNavDisplay('activeVehicleDisplay', null, 'vehicle');
@@ -216,7 +214,7 @@ window.addEventListener('beforeunload', function(event) {
 
             updateDashboardVehicleName(vehicleName);
             updateDashboardActiveProfile();
-            updateDashboardSuspensionProfile();
+            updateDashboardActiveLightingProfile();
 
             if (fullConfig && typeof fullConfig === 'object') {
                 updateSuspensionSettings(fullConfig);
@@ -352,12 +350,17 @@ window.addEventListener('beforeunload', function(event) {
 
         function clearDashboardActiveStatus() {
             setDashboardQuickNavDisplay('activeDrivingProfileDisplay', null, 'driving');
-            setDashboardQuickNavDisplay('dashboardSuspendSuspensionLink', null, 'driving');
-            setDashboardSuspensionStatusTone(false);
-            setDashboardQuickNavDisplay('dashboardSuspensionProfileBtn', null, 'driving');
-            setDashboardQuickNavDisplay('dashboardActiveCornerValue', null, 'driving');
-            setDashboardActiveCornerRowVisibility(false);
+            setDashboardQuickNavDisplay('activeLightingProfileDisplay', null, 'lighting');
             updateDashboardVehicleName(null);
+
+            // Reset suspension settings card
+            const suspensionIds = ['rideHeightDisplay', 'omegaNDisplay', 'zetaDisplay', 'rangeDisplay', 'frontRearBalanceDisplay'];
+            suspensionIds.forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = '--';
+            });
+            const badge = document.getElementById('reactionSpeedBadge');
+            if (badge) badge.textContent = '--';
 
             // Reset roll/pitch/GPS card
             const sensorIds = ['rollPitchRollValue', 'rollPitchPitchValue', 'latitude', 'longitude', 'elevation', 'accuracy'];
@@ -460,8 +463,7 @@ window.addEventListener('beforeunload', function(event) {
                 'saveNewProfileBtn',
                 'saveNewLightingProfileBtn',
                 'ltProfileUpdateBtn',
-                'addAuxServoBtn',
-                'addLightGroupBtn'
+                'addAuxServoBtn'
             ];
             idsToDisable.forEach(id => {
                 const el = document.getElementById(id);
@@ -474,14 +476,13 @@ window.addEventListener('beforeunload', function(event) {
                 auxTabBtn.style.display = disable ? 'none' : '';
             }
 
-            injectDanceModeStyles();
             updateDashboardBleUI(isBleConnected());
-            updateSuspendSuspensionBtn();
+                updateSuspendSuspensionBtn();
         }
 
         function updateDashboardBleUI(connected) {
             const rollPitchBody = document.getElementById('rollPitchRollValue')?.closest('.card-body');
-            const settingsBody = document.getElementById('activeVehicleDisplay')?.closest('.card-body');
+            const settingsBody = document.getElementById('reactionSpeedBadge')?.closest('.card-body');
             [rollPitchBody, settingsBody].forEach(body => {
                 if (!body) return;
                 body.classList.toggle('ble-data-off', !connected);
@@ -490,11 +491,6 @@ window.addEventListener('beforeunload', function(event) {
             if (masterBtn) {
                 masterBtn.classList.toggle('ble-data-off', !connected);
                 masterBtn.setAttribute('aria-disabled', connected ? 'false' : 'true');
-            }
-            const masterBtnLg = document.getElementById('lightsToggleLightGroups');
-            if (masterBtnLg) {
-                masterBtnLg.classList.toggle('ble-data-off', !connected);
-                masterBtnLg.setAttribute('aria-disabled', connected ? 'false' : 'true');
             }
         }
 
@@ -647,25 +643,19 @@ window.addEventListener('beforeunload', function(event) {
             if (Object.prototype.hasOwnProperty.call(payload, 'inputHyst')) {
                 pushWrite(window.RCDCC_KEYS.SUSPENSION_HYST, toInt((Number(payload.inputHyst) || 0) * 100));
             }
-            if (Object.prototype.hasOwnProperty.call(payload, 'suspensionMode')) {
-                pushWrite(window.RCDCC_KEYS.SUSPENSION_MODE, toInt(payload.suspensionMode));
+            if (Object.prototype.hasOwnProperty.call(payload, 'frontRearBalance')) {
+                const raw = Number(payload.frontRearBalance) || 0;
+                const mapped = Math.abs(raw) <= 1 ? (raw * 200) - 100 : raw;
+                pushWrite(window.RCDCC_KEYS.SUSPENSION_FR_BAL, toInt(mapped));
             }
             if (Object.prototype.hasOwnProperty.call(payload, 'travelDeg')) {
                 pushWrite(window.RCDCC_KEYS.SUSPENSION_TRAVEL_DEG, toInt(payload.travelDeg));
-            }
-            if (Object.prototype.hasOwnProperty.call(payload, 'cornerAssist')) {
-                pushWrite(window.RCDCC_KEYS.SUSPENSION_CORNER_ASST, payload.cornerAssist ? 1 : 0);
             }
             if (Object.prototype.hasOwnProperty.call(payload, 'cornerGain')) {
                 pushWrite(window.RCDCC_KEYS.SUSPENSION_CORNER_GAIN, toInt((Number(payload.cornerGain) || 0) * 100));
             }
             if (Object.prototype.hasOwnProperty.call(payload, 'cornerResponse')) {
                 pushWrite(window.RCDCC_KEYS.SUSPENSION_CORNER_RESP, toInt((Number(payload.cornerResponse) || 0) * 100));
-            }
-            if (Object.prototype.hasOwnProperty.call(payload, 'frontRearBalance')) {
-                const raw = Number(payload.frontRearBalance) || 0;
-                const mapped = Math.abs(raw) <= 1 ? (raw * 200) - 100 : raw;
-                pushWrite(window.RCDCC_KEYS.SUSPENSION_FR_BAL, toInt(mapped));
             }
             if (Object.prototype.hasOwnProperty.call(payload, 'rideHeightOffset')) {
                 const ride = toInt(payload.rideHeightOffset);
@@ -759,36 +749,9 @@ window.addEventListener('beforeunload', function(event) {
         const dirtyPages = new Set();
         const DIRTY_PAGE_LABELS = {
             tuning: 'Tuning',
-            servo: 'Range / Rotation',
+            servo: 'Trim / Rotation',
             system: 'Hardware Configuration'
         };
-        let hardwareAutoSaveTimer = null;
-        let hardwareAutoSaveInFlight = false;
-
-        function scheduleHardwareAutoSave() {
-            if (!isBleConnected() || !bleManager || typeof bleManager.sendSaveCommandWithTimeout !== 'function') {
-                return;
-            }
-
-            if (hardwareAutoSaveTimer) {
-                clearTimeout(hardwareAutoSaveTimer);
-            }
-
-            hardwareAutoSaveTimer = setTimeout(async () => {
-                hardwareAutoSaveTimer = null;
-                if (hardwareAutoSaveInFlight) return;
-                hardwareAutoSaveInFlight = true;
-                try {
-                    await bleManager.sendSaveCommandWithTimeout(3000);
-                    clearPageDirty('servo');
-                    clearPageDirty('system');
-                } catch (error) {
-                    console.warn('Auto-save hardware settings failed:', error?.message || error);
-                } finally {
-                    hardwareAutoSaveInFlight = false;
-                }
-            }, 1200);
-        }
 
         function markPageDirty(pageKey) {
             dirtyPages.add(pageKey);
@@ -818,6 +781,18 @@ window.addEventListener('beforeunload', function(event) {
             const dotId = `${pageKey}-dirty-dot`;
             const dot = document.getElementById(dotId);
             if (dot) dot.style.display = dirty ? 'inline' : 'none';
+
+            // Hardware Configuration Save button lives on the system card but should
+            // enable for both system and servo hardware edits.
+            if (pageKey === 'system' || pageKey === 'servo') {
+                const hardwareSaveBtn = document.getElementById('system-save-btn');
+                if (hardwareSaveBtn) {
+                    const hardwareDirty = isPageDirty('system') || isPageDirty('servo');
+                    hardwareSaveBtn.disabled = !hardwareDirty;
+                    hardwareSaveBtn.classList.toggle('btn-gold', hardwareDirty);
+                    hardwareSaveBtn.classList.toggle('btn-secondary', !hardwareDirty);
+                }
+            }
 
             if ((pageKey === 'tuning' || pageKey === 'servo') && typeof syncDrivingProfileActionButtons === 'function') {
                 syncDrivingProfileActionButtons();
@@ -1120,6 +1095,32 @@ window.addEventListener('beforeunload', function(event) {
                     updateTuningSliders(localProfileSnapshot);
                 }
 
+                const restoredLighting = loadLocalLightingProfiles();
+                lightingProfiles = Array.isArray(restoredLighting.profiles) ? restoredLighting.profiles : [];
+                activeLightingProfileIndex = Number(restoredLighting.activeIndex) || 0;
+                populateLightingProfileSelector();
+                syncLightingProfileActionButtons();
+
+                await loadLightGroups();
+                ensureLightingProfilesUpgraded();
+                populateLightingProfileSelector();
+                syncLightingProfileActionButtons();
+                // Ensure firmware starts from a clean group slate after reconnect.
+                // This prevents stale groups from previous sessions from overriding freshly synced LEDs.
+                try {
+                    await pushSystemCommand('lights_clear_all', {});
+                    lastPushedLightGroupCount = 0;
+                    lastPushedLightGroupSignatures = Array(LIGHTS_ENGINE_MAX_GROUPS).fill('');
+                    lastPushedLightsMasterEnabled = null;
+                } catch (error) {
+                    console.warn('[Lights] Could not clear firmware groups on connect:', error?.message || error);
+                }
+                // Core/basic mode: always start with master lights OFF on connect.
+                //  setMasterLightsEnabled(false, false);
+                lightingGroupsDirty = false;
+                syncLightingProfileActionButtons();
+                updateTotalLEDCountLabel();
+
                 updateConnectionStatus(true);
                 updateConnectionMethodDisplay();
 
@@ -1137,6 +1138,13 @@ window.addEventListener('beforeunload', function(event) {
                     return;
                 }
                 applyFeatureAvailabilityGate();
+
+                // Core/basic mode: enforce OFF state after connect before any manual user toggle.
+                // await setMasterLightsEnabled(false, true);
+                lastPushedLightsColorOrder = null;
+
+                // Update basic lights test card status
+                // notifyBasicLightsStatus('Connected — tap Master to test LEDs directly.', 'success');
 
                 const vehicleName = connectionLabel
                     || getGarageVehicleNameById(bleManager?.deviceId)
@@ -1230,6 +1238,7 @@ window.addEventListener('beforeunload', function(event) {
             if (!bleManager) return;
             bleSyncInProgress = false;
             bleSyncInternalWritesAllowed = false;
+            lightsWriteGateEnabled = false; // Reset gate on disconnect
             manualBleDisconnect = !!markManual;
             stopAutoReconnect();
             await bleManager.disconnect();
@@ -1242,10 +1251,16 @@ window.addEventListener('beforeunload', function(event) {
             clearDashboardActiveStatus();
             applyFeatureAvailabilityGate();
             resetSectionDataState();
+            lightingGroupsDirty = false;
+            syncLightingProfileActionButtons();
+            updateTotalLEDCountLabel();
             // Refresh garage UI so Connected badges and button labels update.
             if (window.GarageManager && typeof window.GarageManager.renderGarage === 'function') {
                 window.GarageManager.renderGarage();
             }
+            // Reset basic lights test UI
+            _resetBasicLightsUI();
+            notifyBasicLightsStatus('Waiting for connection…', 'info');
         }
 
         function purgeVehicleLocalData(deviceId) {
@@ -1253,7 +1268,14 @@ window.addEventListener('beforeunload', function(event) {
 
             [
                 DRIVING_PROFILES_STORAGE_KEY,
-                BASIC_SCENARIO_CONFIG_KEY
+                LIGHTING_PROFILES_STORAGE_KEY,
+                LIGHT_GROUPS_STORAGE_KEY,
+                LIGHT_GROUPS_INITIALIZED_KEY,
+                LIGHT_MASTER_STORAGE_KEY,
+                TOTAL_LED_COUNT_KEY,
+                LIGHT_COLOR_ORDER_KEY,
+                BASIC_SCENARIO_CONFIG_KEY,
+                VEHICLE_LIGHTING_DEFAULTS_STORAGE_KEY
             ].forEach((baseKey) => removeVehicleScopedStorage(baseKey, deviceId));
 
             if (normalizeVehicleStorageId(getPreferredReconnectDeviceId()) === normalizeVehicleStorageId(deviceId)) {
@@ -1597,9 +1619,9 @@ window.addEventListener('beforeunload', function(event) {
         let hasLoadedConfigFromDevice = false;
         let configRefreshInFlight = null;
         let hasAppliedInitialDeviceConfig = false;
-        const SECTION_LOAD_KEYS = ['tuning', 'settings'];
-        const sectionDataLoaded = { tuning: false, settings: false };
-        const sectionLoadPromises = { tuning: null, settings: null };
+        const SECTION_LOAD_KEYS = ['tuning', 'lights', 'settings'];
+        const sectionDataLoaded = { tuning: false, lights: false, settings: false };
+        const sectionLoadPromises = { tuning: null, lights: null, settings: null };
 
         // Phase 3: Driving profile state
         // Profiles are stored locally in localStorage — no firmware round-trips needed.
@@ -1624,8 +1646,6 @@ window.addEventListener('beforeunload', function(event) {
             }));
         }
 
-        const DEFAULT_CORNER_ASSIST_ENABLED = true;
-
         function getActiveDrivingProfile() {
             const active = drivingProfiles.find((profile) => Number(profile.index) === Number(activeDrivingProfileIndex));
             if (active) return active;
@@ -1649,7 +1669,7 @@ window.addEventListener('beforeunload', function(event) {
                 inputHyst: tuningSliderValues.inputHyst ?? 0.15,
                 reactionSpeed: tuningSliderValues.reactionSpeed ?? 1.0,
                 frontRearBalance: tuningSliderValues.frontRearBalance ?? 50,
-                cornerAssist: tuningSliderValues.cornerAssist ?? DEFAULT_CORNER_ASSIST_ENABLED,
+                cornerAssist: tuningSliderValues.cornerAssist ?? true,
                 cornerGain: tuningSliderValues.cornerGain ?? 1.0,
                 cornerResponse: tuningSliderValues.cornerResponse ?? 0.25,
                 sampleRate: tuningSliderValues.sampleRate ?? 25,
@@ -1896,20 +1916,17 @@ window.addEventListener('beforeunload', function(event) {
         //     if (statusEl) statusEl.textContent = message;
         // }
 
-        function setServoTestButtonsState() {
-            const buttons = document.querySelectorAll('.servo-direction-choice-btn');
+        function setServoTestButtonsState(isBusy) {
+            const buttons = document.querySelectorAll('.servo-test-btn');
             buttons.forEach((button) => {
                 const buttonKey = button.getAttribute('data-servo-test-key');
                 const buttonDir = Number(button.getAttribute('data-servo-test-dir'));
-                const buttonWantsReversed = button.getAttribute('data-servo-reversed') === 'true';
-                const currentReversed = getServoReverseFromUi(buttonKey);
-                const isSelected = buttonWantsReversed === currentReversed;
-                const isBusy = servoTestActionPending && buttonKey === servoTestActiveKey && buttonDir === servoTestActiveDir;
-
-                button.disabled = isBusy;
-                button.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
-                button.classList.toggle('btn-gold', isSelected || isBusy);
-                button.classList.toggle('btn-outline-secondary', !isSelected && !isBusy);
+                const isActive = isBusy && buttonKey === servoTestActiveKey && buttonDir === servoTestActiveDir;
+                // Only disable the button that is actually executing — others stay interactive.
+                button.disabled = isActive;
+                button.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+                button.classList.toggle('btn-gold', isActive);
+                button.classList.toggle('btn-outline-secondary', !isActive);
             });
         }
 
@@ -1928,14 +1945,14 @@ window.addEventListener('beforeunload', function(event) {
                 return;
             }
 
-            const directionLabel = dir > 0 ? 'Rotate Right' : 'Rotate Left';
+            const directionLabel = dir > 0 ? 'Test +' : 'Test -';
             const previousActiveKey = servoTestActiveKey;
             const previousActiveDir = servoTestActiveDir;
 
             servoTestActiveKey = servoKey;
             servoTestActiveDir = dir;
             servoTestActionPending = true;
-            setServoTestButtonsState();
+            setServoTestButtonsState(true);
             // updateServoTestStatus(`${descriptor.label}: sending ${directionLabel}...`);
 
             try {
@@ -1956,7 +1973,7 @@ window.addEventListener('beforeunload', function(event) {
                     console.warn(`[SERVO-TEST] Fallback write used for ${descriptor.label}`);
                 }
                 // updateServoTestStatus(`${descriptor.label}: ${directionLabel} sent.`);
-                if (window.toast) toast.success(`${descriptor.label}: ${directionLabel}`, { duration: 1500 });
+                if (window.toast) toast.success(`${descriptor.label} ${directionLabel}`, { duration: 1500 });
             } catch (error) {
                 servoTestActiveKey = previousActiveKey;
                 servoTestActiveDir = previousActiveDir;
@@ -1967,7 +1984,7 @@ window.addEventListener('beforeunload', function(event) {
                 servoTestActionPending = false;
                 servoTestActiveKey = null;
                 servoTestActiveDir = null;
-                setServoTestButtonsState();
+                setServoTestButtonsState(false);
             }
         };
 
@@ -2188,7 +2205,6 @@ window.addEventListener('beforeunload', function(event) {
             isRunning: false,
             elapsedMs: 0,
             startedAtMs: 0,
-            totalDurationMs: 0,
             distanceMiles: 0,
             elevationGainFt: 0,
             elevationLossFt: 0,
@@ -2201,7 +2217,6 @@ window.addEventListener('beforeunload', function(event) {
                 isRunning: !!trailSessionState.isRunning,
                 elapsedMs: Math.max(0, Number(trailSessionState.elapsedMs) || 0),
                 startedAtMs: Math.max(0, Number(trailSessionState.startedAtMs) || 0),
-                totalDurationMs: Math.max(0, Number(trailSessionState.totalDurationMs) || 0),
                 distanceMiles: Math.max(0, Number(trailSessionState.distanceMiles) || 0),
                 elevationGainFt: Math.max(0, Number(trailSessionState.elevationGainFt) || 0),
                 elevationLossFt: Math.max(0, Number(trailSessionState.elevationLossFt) || 0),
@@ -2234,7 +2249,6 @@ window.addEventListener('beforeunload', function(event) {
                 trailSessionState.isRunning = !!parsed.isRunning;
                 trailSessionState.elapsedMs = Math.max(0, Number(parsed.elapsedMs) || 0);
                 trailSessionState.startedAtMs = Math.max(0, Number(parsed.startedAtMs) || 0);
-                trailSessionState.totalDurationMs = Math.max(0, Number(parsed.totalDurationMs) || 0);
                 trailSessionState.distanceMiles = Math.max(0, Number(parsed.distanceMiles) || 0);
                 trailSessionState.elevationGainFt = Math.max(0, Number(parsed.elevationGainFt) || 0);
                 trailSessionState.elevationLossFt = Math.max(0, Number(parsed.elevationLossFt) || 0);
@@ -2283,10 +2297,6 @@ window.addEventListener('beforeunload', function(event) {
             return Math.max(0, trailSessionState.elapsedMs + runningElapsed);
         }
 
-        function getTrailSessionTotalDurationMs() {
-            return Math.max(0, Number(trailSessionState.totalDurationMs) || 0) + getTrailSessionElapsedMs();
-        }
-
         function formatTrailDistance(miles) {
             return `${Math.max(0, Number(miles) || 0).toFixed(1)} mi`;
         }
@@ -2326,14 +2336,8 @@ window.addEventListener('beforeunload', function(event) {
 
         function updateTrailSessionDurationDisplay() {
             const durationEl = document.getElementById('trailDurationValue');
-            const totalDurationEl = document.getElementById('trailTotalDurationValue');
-
-            if (durationEl) {
-                durationEl.textContent = formatTrailDuration(getTrailSessionElapsedMs());
-            }
-            if (totalDurationEl) {
-                totalDurationEl.textContent = formatTrailDuration(getTrailSessionTotalDurationMs());
-            }
+            if (!durationEl) return;
+            durationEl.textContent = formatTrailDuration(getTrailSessionElapsedMs());
         }
 
         function updateTrailSessionDisplay() {
@@ -2499,7 +2503,6 @@ window.addEventListener('beforeunload', function(event) {
         }
 
         function resetTrailSession() {
-            trailSessionState.totalDurationMs += getTrailSessionElapsedMs();
             trailSessionState.elapsedMs = 0;
             trailSessionState.startedAtMs = 0;
             trailSessionState.isRunning = false;
@@ -2711,8 +2714,8 @@ window.addEventListener('beforeunload', function(event) {
                 indicatorWrap: document.getElementById('danceTiltIndicatorWrap'),
                 orientationPortrait: document.getElementById('danceOrientationPortrait'),
                 orientationLandscape: document.getElementById('danceOrientationLandscape'),
-                invertFrontBack: document.getElementById('danceInvertFrontBack'),
-                invertSideToSide: document.getElementById('danceInvertSideToSide')
+                invertFrontBack: document.getElementById('danceInvertRoll'),
+                invertSideToSide: document.getElementById('danceInvertPitch')
             };
         }
 
@@ -2758,24 +2761,6 @@ window.addEventListener('beforeunload', function(event) {
             const style = document.createElement('style');
             style.id = 'danceModeStyles';
             style.textContent = `
-                .dance-mode-panel {
-                    margin-top: 14px;
-                    display: none;
-                    border-radius: 12px;
-                    border: 1px solid rgba(108, 132, 82, 0.45);
-                    background: linear-gradient(180deg, rgba(29, 37, 24, 0.96) 0%, rgba(13, 18, 11, 0.96) 100%);
-                    padding: 12px;
-                }
-                .dance-mode-banner {
-                    border: 1px solid rgba(132, 156, 102, 0.65);
-                    border-radius: 10px;
-                    padding: 8px 10px;
-                    font-size: 0.85rem;
-                    font-weight: 600;
-                    color: #58595d;
-                    background: rgba(90, 112, 68, 0.22);
-                    animation: dancePulseBorder 1.2s ease-in-out infinite;
-                }
                 .dance-tilt-wrap {
                     margin-top: 12px;
                     display: flex;
@@ -2900,9 +2885,9 @@ window.addEventListener('beforeunload', function(event) {
         }
 
         function ensureDanceModePanel() {
-              // Panel is now static in HTML as danceTuningControls on the tuning page.
+            // Panel is static HTML as danceTuningControls on the tuning page.
             injectDanceModeStyles();
-              if (!document.getElementById('danceTuningControls')) return;
+            if (!document.getElementById('danceTuningControls')) return;
         }
 
         function normalizeDanceAxis(rawTiltDeg, deadzoneDeg) {
@@ -2928,7 +2913,7 @@ window.addEventListener('beforeunload', function(event) {
         }
 
         function transformDanceAxesForOrientation(rawRollDeg, rawPitchDeg) {
-            if (danceModeState.orientationMode === 'portrait') {
+            if (danceModeState.orientationMode === 'landscape') {
                 return { roll: rawRollDeg, pitch: rawPitchDeg };
             }
 
@@ -2974,6 +2959,11 @@ window.addEventListener('beforeunload', function(event) {
                     axisLeft.textContent = 'L';
                     axisRight.textContent = 'R';
                     axisBottom.textContent = 'B';
+                    // Upright glyphs in portrait (clear any prior rotation, keep positioning translate)
+                    axisTop.style.transform = 'translateX(-50%)';
+                    axisBottom.style.transform = 'translateX(-50%)';
+                    axisLeft.style.transform = 'translateY(-50%)';
+                    axisRight.style.transform = 'translateY(-50%)';
                 } else {
                     const angle = getDanceOrientationAngle();
                     // Landscape labels rotate with the device orientation.
@@ -2990,8 +2980,23 @@ window.addEventListener('beforeunload', function(event) {
                         axisRight.textContent = 'F';
                         axisBottom.textContent = 'R';
                     }
+                    // Rotate the letter glyphs 90° so they read upright relative to the turned phone.
+                    // Phone turned CCW (angle~270) -> letters rotate CCW; CW (angle~90) -> rotate CW.
+                    const glyphDeg = (angle >= 225 && angle < 315) ? -90 : 90;
+                    axisTop.style.transform = `translateX(-50%) rotate(${glyphDeg}deg)`;
+                    axisBottom.style.transform = `translateX(-50%) rotate(${glyphDeg}deg)`;
+                    axisLeft.style.transform = `translateY(-50%) rotate(${glyphDeg}deg)`;
+                    axisRight.style.transform = `translateY(-50%) rotate(${glyphDeg}deg)`;
                 }
             }
+
+            // Swap inversion toggle labels to match the rotated axes.
+            // Portrait (default): "Invert front/back" flips F/B, "Invert side-to-side" flips L/R.
+            // Landscape: the physical axes are swapped, so the labels swap to stay accurate.
+            const fbLabel = document.querySelector('label[for="danceInvertRoll"]');
+            const ssLabel = document.querySelector('label[for="danceInvertPitch"]');
+            if (fbLabel) fbLabel.textContent = isPortrait ? 'Invert left/right axis' : 'Invert front/back axis';
+            if (ssLabel) ssLabel.textContent = isPortrait ? 'Invert front/back axis' : 'Invert left/right axis';
         }
 
         function setDanceOrientationMode(mode, persist = true) {
@@ -3128,10 +3133,27 @@ window.addEventListener('beforeunload', function(event) {
                 const pitchNorm = normalizeDanceAxis(frontBackSource, danceModeState.deadzoneDeg);
 
                 // Display-only remap so the bubble follows the physical phone direction per mode.
-                // Portrait: map pitch -> vertical (F/B), roll -> horizontal (L/R).
-                const isPortrait = danceModeState.orientationMode === 'portrait';
-                const dispRoll  = isPortrait ?  rollNorm  : -pitchNorm;
-                const dispPitch = isPortrait ? -pitchNorm : -rollNorm;
+                // Portrait: verified mapping — pitch (forward tilt) drives dispRoll, roll drives dispPitch.
+                let dispRoll, dispPitch;
+                if (danceModeState.orientationMode === 'portrait') {
+                    dispRoll  = pitchNorm;
+                    dispPitch = -rollNorm;
+                } else {
+                    // Landscape: use raw sensor axes (skip the BLE transform). On this device frame,
+                    // physical front/back tilt arrives on the roll channel and physical side-to-side
+                    // tilt arrives on the pitch channel — match the on-screen labels:
+                    //   F/B labels sit on the horizontal axis, L/R labels on the vertical axis.
+                    const rawRoll  = normalizeDanceAxis(danceModeState.latestRawRollDeg, danceModeState.deadzoneDeg);
+                    const rawPitch = normalizeDanceAxis(danceModeState.latestRawPitchDeg, danceModeState.deadzoneDeg);
+                    const fbTilt = danceModeState.invertFrontBack  ? -rawRoll  : rawRoll;   // physical front/back tilt
+                    const lrTilt = danceModeState.invertSideToSide ? -rawPitch : rawPitch;  // physical side-to-side tilt
+                    // CW hold (angle~90) and CCW hold (angle~270) are mirror images.
+                    const angle = getDanceOrientationAngle();
+                    const ccw = (angle >= 225 && angle < 315);
+                    const s = ccw ? 1 : -1;
+                    dispRoll  = s * fbTilt;   // tilt towards F/B labels -> dot moves horizontally towards them
+                    dispPitch = s * lrTilt;   // tilt towards L/R labels -> dot moves vertically towards them
+                }
                 updateDanceTiltIndicator(dispRoll, dispPitch);
                 queueDanceTiltUpdate(rollNorm, pitchNorm);
             }, DANCE_TILT_INTERVAL_MS);
@@ -3263,7 +3285,6 @@ window.addEventListener('beforeunload', function(event) {
             updateDanceDeadzoneUi();
             centerDanceTiltIndicator();
 
-
             if (slider && !danceModeState.deadzoneSliderInstance) {
                 // Backward compatibility path if rangeSlider is unavailable.
                 slider.addEventListener('input', function() {
@@ -3331,9 +3352,8 @@ window.addEventListener('beforeunload', function(event) {
 
             // Snap to center only when not in Phase A (disableSnapping = false)
             const isWithinThreshold = !disableSnapping && Math.abs(roll) < 5 && Math.abs(pitch) < 5;
-            // Rotate motion mapping 90 degrees counter-clockwise.
-            const bubbleX = isWithinThreshold ? 0 : (pitch * 3 + 8);
-            const bubbleY = isWithinThreshold ? 0 : (-roll * 3);
+            const bubbleX = isWithinThreshold ? 8 : (roll * 3 + 8);
+            const bubbleY = isWithinThreshold ? 0 : (pitch * 3);
 
             const bubble = document.getElementById('bubbleLevelBubble');
             if (bubble) {
@@ -3395,22 +3415,6 @@ window.addEventListener('beforeunload', function(event) {
             const abbrev = servoAbbrevMap[servo];
             if (!abbrev) return false;
             return !!document.getElementById(`servo${abbrev}Invert`)?.checked;
-        }
-
-        function syncServoDirectionButtons(servoName) {
-            document.querySelectorAll(`.servo-direction-choice-btn[data-servo-test-key="${servoName}"]`).forEach((button) => {
-                const buttonDir = Number(button.getAttribute('data-servo-test-dir'));
-                const buttonWantsReversed = button.getAttribute('data-servo-reversed') === 'true';
-                const currentReversed = getServoReverseFromUi(servoName);
-                const isSelected = buttonWantsReversed === currentReversed;
-                const isBusy = servoTestActionPending && servoTestActiveKey === servoName && buttonDir === servoTestActiveDir;
-                const isLocked = rcdccConfigurationLocked;
-
-                button.disabled = isBusy || isLocked;
-                button.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
-                button.classList.toggle('btn-gold', isSelected || isBusy);
-                button.classList.toggle('btn-outline-secondary', !isSelected && !isBusy);
-            });
         }
 
         function buildAutoCalibrateServoConfigFromUi() {
@@ -3608,7 +3612,6 @@ window.addEventListener('beforeunload', function(event) {
                     invertToggle.setAttribute('aria-checked', 'true');
                     servoSliderValues[servoName] = servoSliderValues[servoName] || {};
                     servoSliderValues[servoName].reversed = true;
-                    syncServoDirectionButtons(servoName);
                 }
             });
         }
@@ -3660,164 +3663,6 @@ window.addEventListener('beforeunload', function(event) {
                 }
             }
         }
-
-        function setServoCalibrationStatus(message) {
-            const statusEl = document.getElementById('servoCalibrationStatus');
-            if (statusEl) {
-                statusEl.textContent = message;
-            }
-        }
-
-        window.runServoDirectionCalibration = async function runServoDirectionCalibration(buttonElement = null) {
-            const button = buttonElement || document.getElementById('servoAutoCalibrateBtn');
-            if (!button) return;
-
-            if (button.disabled) {
-                return;
-            }
-
-            if (!isBleConnected()) {
-                setServoCalibrationStatus('Connect to a vehicle before running calibration.');
-                if (window.toast) toast.warning('Connect to a vehicle before running calibration');
-                return;
-            }
-
-            // Ensure we have a usable servo config snapshot.
-            if (!fullConfig || !fullConfig.servos) {
-                fullConfig = mergeConfigSnapshots(fullConfig, buildAutoCalibrateServoConfigFromUi());
-            }
-
-            const servos = ['frontLeft', 'frontRight', 'rearLeft', 'rearRight'];
-            const servoLabelMap = {
-                frontLeft: 'Front Left',
-                frontRight: 'Front Right',
-                rearLeft: 'Rear Left',
-                rearRight: 'Rear Right'
-            };
-
-            const servoExpectedPitch = {
-                frontLeft: 'positive',
-                frontRight: 'positive',
-                rearLeft: 'negative',
-                rearRight: 'negative'
-            };
-
-            const TEST_MOVEMENT = 10;
-            const SENSOR_SETTLE_MS = 1000;
-            const servoState = {};
-            const needsReversal = {};
-            let movementDetected = false;
-            let reversalCount = 0;
-
-            servos.forEach((servo) => {
-                if (fullConfig?.servos?.[servo]) {
-                    const configuredTrim = fullConfig.servos[servo].trim;
-                    servoState[servo] = {
-                        trim: Number.isFinite(configuredTrim) ? configuredTrim : 0,
-                        reversed: coerceBooleanValue(fullConfig.servos[servo].reversed, false)
-                    };
-                } else {
-                    const uiTrim = Number(servoSliderValues?.[servo]?.trim);
-                    servoState[servo] = {
-                        trim: Number.isFinite(uiTrim) ? uiTrim : 0,
-                        reversed: getServoReverseFromUi(servo)
-                    };
-                }
-            });
-
-            button.disabled = true;
-            button.classList.add('active');
-
-            try {
-                setServoCalibrationStatus('Starting raise-direction calibration...');
-
-                // Pass 1: test current direction behavior.
-                for (const servo of servos) {
-                    const servoLabel = servoLabelMap[servo] || servo;
-                    setServoCalibrationStatus(`Testing ${servoLabel} movement...`);
-
-                    const initialTrim = servoState[servo].trim;
-                    const testTrim = initialTrim + TEST_MOVEMENT;
-
-                    const baselineSensor = await getSensorData();
-                    const baselinePitch = baselineSensor.pitch;
-
-                    await updateServoTrim(servo, testTrim);
-                    servoState[servo].trim = testTrim;
-                    await autoLevelDelay(SENSOR_SETTLE_MS);
-
-                    const movedSensor = await getSensorData();
-                    const pitchChange = movedSensor.pitch - baselinePitch;
-                    if (Math.abs(pitchChange) >= 0.5) {
-                        movementDetected = true;
-                    }
-
-                    const expected = servoExpectedPitch[servo];
-                    const isCorrectDirection = (expected === 'positive' && pitchChange > 1) ||
-                        (expected === 'negative' && pitchChange < -1);
-
-                    needsReversal[servo] = !isCorrectDirection;
-
-                    await updateServoTrim(servo, initialTrim);
-                    servoState[servo].trim = initialTrim;
-                    await autoLevelDelay(SENSOR_SETTLE_MS);
-                }
-
-                if (!movementDetected) {
-                    throw new Error('No servo movement detected. Check power and linkage, then try again.');
-                }
-
-                // Pass 2: apply reverse where needed and verify.
-                for (const servo of servos) {
-                    if (!needsReversal[servo]) continue;
-
-                    const servoLabel = servoLabelMap[servo] || servo;
-                    setServoCalibrationStatus(`Applying reverse for ${servoLabel}...`);
-
-                    const newReversedState = !servoState[servo].reversed;
-                    await updateServoReversed(servo, newReversedState);
-                    servoState[servo].reversed = newReversedState;
-                    reversalCount += 1;
-
-                    await autoLevelDelay(500);
-
-                    const initialTrim = servoState[servo].trim;
-                    const testTrim = initialTrim + TEST_MOVEMENT;
-
-                    const baselineSensor = await getSensorData();
-                    const baselinePitch = baselineSensor.pitch;
-
-                    await updateServoTrim(servo, testTrim);
-                    servoState[servo].trim = testTrim;
-                    await autoLevelDelay(SENSOR_SETTLE_MS);
-
-                    const movedSensor = await getSensorData();
-                    const pitchChange = movedSensor.pitch - baselinePitch;
-                    const expected = servoExpectedPitch[servo];
-                    const isNowCorrect = (expected === 'positive' && pitchChange > 1) ||
-                        (expected === 'negative' && pitchChange < -1);
-
-                    await updateServoTrim(servo, initialTrim);
-                    servoState[servo].trim = initialTrim;
-                    await autoLevelDelay(SENSOR_SETTLE_MS);
-
-                    if (!isNowCorrect) {
-                        throw new Error(`${servoLabel} failed verification after applying reverse.`);
-                    }
-                }
-
-                const updatedCount = reversalCount;
-                setServoCalibrationStatus(`Calibration complete. Updated ${updatedCount} reverse toggle${updatedCount === 1 ? '' : 's'} based on measured movement.`);
-                if (window.toast) toast.success('Servo raise-direction calibration complete');
-            } catch (error) {
-                console.error('Servo direction calibration failed:', error);
-                setServoCalibrationStatus(`Calibration failed: ${String(error?.message || error)}`);
-                if (window.toast) toast.error(`Calibration failed: ${String(error?.message || error)}`);
-            } finally {
-                button.disabled = false;
-                button.classList.remove('active');
-            }
-        };
         
         async function handleAutoLevel(buttonElement = null) {
             const button = buttonElement
@@ -4328,11 +4173,7 @@ window.addEventListener('beforeunload', function(event) {
             
             // Initialize settings controls
             initServoControls(); // Initialize servo rotation badge click handlers
-            try {
-                initDanceModeUi();
-            } catch (error) {
-                console.error('Dance Mode UI initialization failed:', error);
-            }
+            initDanceModeUi();
             // initGyroControls(); // Commented out - slider library not yet connected
             initNetworkSettings();
             initSettingsTabs();
@@ -4377,14 +4218,15 @@ window.addEventListener('beforeunload', function(event) {
                 'mpuOrientationCardCollapsed',
                 'perServoSettingsCardCollapsed',
                 'servoSettingsCardCollapsed',
+                'servoTestCardCollapsed',
                 'rcdccConfigurationCardCollapsed',
                 'formulasCardCollapsed',
                 'helpHardwareConfigCardCollapsed',
+                'helpServoTestCardCollapsed',
                 'lightingProfilesCardCollapsed',
                 'lightingControlCardCollapsed',
                 'basicLedFxOutputCardCollapsed',
                 'basicActiveLedAllocationCardCollapsed',
-                'manageLightGroupsCardCollapsed',
                 'hardwareSetupCardCollapsed',
                 'lightsGuideCardCollapsed'
             ];
@@ -4395,28 +4237,7 @@ window.addEventListener('beforeunload', function(event) {
             });
             
             // Restore tuning parameters lock state from localStorage
-            const tuningLocked = localStorage.getItem('tuningParametersLocked') === 'true';
-            const tuningLockIcon = document.getElementById('tuningLockIcon');
-            const tuningCard = document.getElementById('tuningParametersCard');
-            if (tuningLockIcon && tuningCard) {
-                if (tuningLocked) {
-                    tuningCard.classList.add('slider-locked');
-                    tuningLockIcon.textContent = 'lock';
-                    tuningLockIcon.style.color = 'var(--lime-green)'; // Lime green
-                    // Set all individual slider locks to true
-                    Object.keys(tuningSliderLocks).forEach(key => {
-                        tuningSliderLocks[key] = true;
-                    });
-                } else {
-                    tuningCard.classList.remove('slider-locked');
-                    tuningLockIcon.textContent = 'lock_open_right';
-                    tuningLockIcon.style.color = 'var(--high-impact-color)'; // Yellow
-                    Object.keys(tuningSliderLocks).forEach(key => {
-                        tuningSliderLocks[key] = false;
-                    });
-                }
-            }
-            syncSuspensionModeLockUi();
+            syncTuningParametersLockUI();
             
             // Restore formulas card collapse state from localStorage
             const formulasCollapsed = localStorage.getItem('formulasCardCollapsed') !== 'false';
@@ -4453,27 +4274,34 @@ window.addEventListener('beforeunload', function(event) {
             syncCardCollapseState('mpuOrientationCard', 'mpuOrientationChevron', 'mpuOrientationCardCollapsed');
             syncCardCollapseState('perServoSettingsCard', 'perServoSettingsChevron', 'perServoSettingsCardCollapsed');
             syncCardCollapseState('servoSettingsCard', 'servoSettingsChevron', 'servoSettingsCardCollapsed');
+            syncCardCollapseState('servoTestCard', 'servoTestChevron', 'servoTestCardCollapsed');
             syncCardCollapseState('rcdccConfigurationCard', 'rcdccConfigurationChevron', 'rcdccConfigurationCardCollapsed');
             syncCardCollapseState('helpHardwareConfigCard', 'helpHardwareConfigChevron', 'helpHardwareConfigCardCollapsed');
+            syncCardCollapseState('helpServoTestCard', 'helpServoTestChevron', 'helpServoTestCardCollapsed');
             syncCardCollapseState('basicLedFxOutputCard', 'basicLedFxOutputChevron', 'basicLedFxOutputCardCollapsed');
             syncCardCollapseState('basicActiveLedAllocationCard', 'basicActiveLedAllocationChevron', 'basicActiveLedAllocationCardCollapsed');
-            syncCardCollapseState('manageLightGroupsCard', 'manageLightGroupsChevron', 'manageLightGroupsCardCollapsed');
             syncCardCollapseState('dashboardHelpCard', 'dashboardHelpChevron', 'dashboardHelpCardCollapsed');
 
             syncDrivingProfilesCardUI();
             syncLightingProfilesCardUI();
             syncLightingControlCardUI();
             syncHardwareSetupCardUI();
-            syncManageLightGroupsLockUI();
             
             
             // Restore servo settings lock state from localStorage.
+            // Older builds stored trim and direction separately; the UI now uses one combined lock.
+            const savedServoTrimLock = localStorage.getItem('servoTrimLocked') === 'true';
             const savedServoRotationLock = localStorage.getItem('servoRotationLocked') === 'true';
+            const servoSettingsLocked = savedServoTrimLock || savedServoRotationLock;
             if (document.getElementById('servoSettingsLockIcon')) {
-                servoRotationLocked = savedServoRotationLock;
-                localStorage.setItem('servoRotationLocked', savedServoRotationLock.toString());
+                servoTrimLocked = servoSettingsLocked;
+                servoRotationLocked = servoSettingsLocked;
+                localStorage.setItem('servoTrimLocked', servoSettingsLocked.toString());
+                localStorage.setItem('servoRotationLocked', servoSettingsLocked.toString());
             } else {
+                servoTrimLocked = false;
                 servoRotationLocked = false;
+                localStorage.setItem('servoTrimLocked', 'false');
                 localStorage.setItem('servoRotationLocked', 'false');
             }
             syncServoSettingsLockUI();
@@ -4487,6 +4315,7 @@ window.addEventListener('beforeunload', function(event) {
             const compactHeaderPageLabels = {
                 garage: 'Garage',
                 tuning: 'Suspension',
+                lights: 'Lights',
                 fpv: 'FPV'
             };
             
@@ -4618,11 +4447,9 @@ window.addEventListener('beforeunload', function(event) {
             // ==================== Light Hierarchy Controls ====================
             const lightsToggle = document.getElementById('lightsToggle');
             const lightsToggleDashboard = document.getElementById('lightsToggleDashboard');
-            const lightsToggleLightGroups = document.getElementById('lightsToggleLightGroups');
 
             bindMasterLightSwitch(lightsToggle);
             bindMasterLightSwitch(lightsToggleDashboard);
-            bindMasterLightSwitch(lightsToggleLightGroups);
             syncMasterLightSwitches(getMasterLightsEnabled());
             // Ensure lighting controls are always visible (master light state controls hardware writes, not UI visibility)
             syncLightsControlsVisibility(true);
@@ -4878,6 +4705,22 @@ window.addEventListener('beforeunload', function(event) {
                     if (!resolved) return;
                 }
 
+                if (currentSection === 'lights' && lightingGroupsDirty) {
+                    const choice = await showDirtyConfirmDialog(['lights']);
+                    if (choice === 'cancel') return;
+                    if (choice === 'save') {
+                        await updateActiveLightingProfile();
+                        if (lightingGroupsDirty) return;
+                    } else if (choice === 'discard') {
+                        try {
+                            await discardLightingProfileChanges();
+                        } catch (error) {
+                            console.warn('Lighting discard failed, continuing navigation:', error?.message || error);
+                            lightingGroupsDirty = false;
+                            syncLightingProfileActionButtons();
+                        }
+                    }
+                }
             }
 
             syncFooterNavActiveState(targetSection);
@@ -5018,41 +4861,6 @@ window.addEventListener('beforeunload', function(event) {
             await selectDrivingProfile(selectedIndex);
         }
 
-        function getDashboardSuspensionProfileLabel(rawMode) {
-            const mode = normalizeSuspensionModeValue(rawMode);
-            return mode === 1 ? 'Active' : 'Reactive';
-        }
-
-        function setDashboardActiveCornerRowVisibility(show) {
-            const row = document.getElementById('dashboardActiveCornerRow');
-            if (!row) return;
-            row.hidden = !show;
-            row.setAttribute('aria-hidden', show ? 'false' : 'true');
-        }
-
-        function updateDashboardSuspensionProfile() {
-            if (!isBleConnected()) {
-                setDashboardQuickNavDisplay('dashboardSuspensionProfileBtn', null, 'driving');
-                setDashboardQuickNavDisplay('dashboardActiveCornerValue', null, 'driving');
-                setDashboardActiveCornerRowVisibility(false);
-                return;
-            }
-
-            const rawMode = tuningSliderValues.suspensionMode ?? fullConfig?.suspensionMode ?? 0;
-            const normalizedMode = normalizeSuspensionModeValue(rawMode);
-            const isActiveMode = normalizedMode === 1;
-            const cornerAssistEnabled = coerceBooleanValue(tuningSliderValues.cornerAssist ?? fullConfig?.cornerAssist, DEFAULT_CORNER_ASSIST_ENABLED);
-
-            setDashboardQuickNavDisplay('dashboardSuspensionProfileBtn', getDashboardSuspensionProfileLabel(normalizedMode), 'driving');
-            setDashboardActiveCornerRowVisibility(isActiveMode);
-
-            if (isActiveMode) {
-                setDashboardQuickNavDisplay('dashboardActiveCornerValue', cornerAssistEnabled ? 'On' : 'Off', 'driving');
-            } else {
-                setDashboardQuickNavDisplay('dashboardActiveCornerValue', null, 'driving');
-            }
-        }
-
         function bindDashboardCurrentSettingsQuickNav() {
             const bindNavBadge = (elementId, handler) => {
                 const el = document.getElementById(elementId);
@@ -5074,7 +4882,7 @@ window.addEventListener('beforeunload', function(event) {
 
             bindNavBadge('activeVehicleDisplay', handleDashboardVehicleBadgeNav);
             bindNavBadge('activeDrivingProfileDisplay', handleDashboardDrivingProfilePickerNav);
-            bindNavBadge('dashboardSuspendSuspensionLink', handleDashboardSuspendSuspensionToggleNav);
+            bindNavBadge('activeLightingProfileDisplay', (event) => handleDashboardProfileBadgeNav(event, 'lights'));
         }
 
         window.navigateToSection = navigateToSection;
@@ -5674,11 +5482,22 @@ window.addEventListener('beforeunload', function(event) {
         };
 
         window.reloadLightingProfilesFromStorage = async function() {
-            return;
+            const restored = loadLocalLightingProfiles();
+            lightingProfiles = Array.isArray(restored.profiles) ? restored.profiles : [];
+            activeLightingProfileIndex = Number(restored.activeIndex) || 0;
+            ensureLightingProfilesUpgraded();
+            populateLightingProfileSelector();
+            updateDashboardActiveLightingProfile();
+            syncLightingProfileActionButtons();
         };
 
         function updateDashboardActiveLightingProfile() {
-            return;
+            if (!isBleConnected()) {
+                setDashboardQuickNavDisplay('activeLightingProfileDisplay', null, 'lighting');
+                return;
+            }
+            const hit = lightingProfiles.find(p => Number(p.index) === Number(activeLightingProfileIndex));
+            setDashboardQuickNavDisplay('activeLightingProfileDisplay', hit ? (hit.name || `Profile ${hit.index}`) : '--', 'lighting');
         }
 
         function getVehicleScopedTotalLEDCount() {
@@ -5715,6 +5534,20 @@ window.addEventListener('beforeunload', function(event) {
             updateBtn.disabled = !showUpdate || lightingProfileBusy || lightingProfilesLocked || !isBleConnected();
         }
 
+        function syncSharedCardLockUI({ card = null, body = null, lockIcon = null, isLocked = false, lockedTitle = '', unlockedTitle = '' } = {}) {
+            if (card) card.classList.toggle('profile-card-locked', isLocked);
+            if (body) body.classList.toggle('locked-section-opacity', isLocked);
+
+            if (lockIcon) {
+                lockIcon.classList.add('card-lock-icon');
+                lockIcon.classList.toggle('is-locked', isLocked);
+                lockIcon.textContent = isLocked ? 'lock' : 'lock_open_right';
+                if (lockedTitle || unlockedTitle) {
+                    lockIcon.title = isLocked ? lockedTitle : unlockedTitle;
+                }
+            }
+        }
+
         function syncLightingProfilesCardUI(animateBody = false) {
             const card = document.getElementById('lightingProfilesCard');
             const body = document.getElementById('lightingProfilesCardBody');
@@ -5722,18 +5555,20 @@ window.addEventListener('beforeunload', function(event) {
             const chevron = document.getElementById('lightingProfilesChevron');
             const isCollapsed = localStorage.getItem('lightingProfilesCardCollapsed') === 'true';
 
-            if (card) card.classList.toggle('profile-card-locked', lightingProfilesLocked);
             setCollapsibleBodyState(body, isCollapsed, animateBody);
+            syncSharedCardLockUI({
+                card,
+                body,
+                lockIcon,
+                isLocked: lightingProfilesLocked,
+                lockedTitle: 'Unlock lighting profiles',
+                unlockedTitle: 'Lock lighting profiles to prevent changes'
+            });
             if (chevron) {
                 chevron.textContent = 'keyboard_arrow_down';
                 chevron.classList.add('card-collapse-chevron');
                 chevron.classList.toggle('is-collapsed', isCollapsed);
                 chevron.title = isCollapsed ? 'Expand lighting profiles' : 'Collapse lighting profiles';
-            }
-            if (lockIcon) {
-                lockIcon.textContent = lightingProfilesLocked ? 'lock' : 'lock_open_right';
-                lockIcon.style.color = lightingProfilesLocked ? 'var(--lime-green)' : 'var(--high-impact-color)';
-                lockIcon.title = lightingProfilesLocked ? 'Unlock lighting profiles' : 'Lock lighting profiles to prevent changes';
             }
         }
 
@@ -5744,7 +5579,6 @@ window.addEventListener('beforeunload', function(event) {
             const chevron = document.getElementById('lightingControlChevron');
             const isCollapsed = localStorage.getItem('lightingControlCardCollapsed') === 'true';
 
-            if (card) card.classList.toggle('profile-card-locked', lightingControlLocked);
             if (body) {
                 setCollapsibleBodyState(body, isCollapsed, animateBody);
 
@@ -5754,16 +5588,19 @@ window.addEventListener('beforeunload', function(event) {
                     control.setAttribute('aria-disabled', lightingControlLocked ? 'true' : 'false');
                 });
             }
+            syncSharedCardLockUI({
+                card,
+                body,
+                lockIcon,
+                isLocked: lightingControlLocked,
+                lockedTitle: 'Unlock lighting controls',
+                unlockedTitle: 'Lock lighting controls to prevent changes'
+            });
             if (chevron) {
                 chevron.textContent = 'keyboard_arrow_down';
                 chevron.classList.add('card-collapse-chevron');
                 chevron.classList.toggle('is-collapsed', isCollapsed);
                 chevron.title = isCollapsed ? 'Expand lighting controls' : 'Collapse lighting controls';
-            }
-            if (lockIcon) {
-                lockIcon.textContent = lightingControlLocked ? 'lock' : 'lock_open_right';
-                lockIcon.style.color = lightingControlLocked ? 'var(--lime-green)' : 'var(--high-impact-color)';
-                lockIcon.title = lightingControlLocked ? 'Unlock lighting controls' : 'Lock lighting controls to prevent changes';
             }
         }
 
@@ -5797,64 +5634,32 @@ window.addEventListener('beforeunload', function(event) {
         }
 
         function syncManageLightGroupsLockUI() {
-            const card = document.getElementById('manageLightGroupsCard');
-            const lockIcon = document.getElementById('manageLightGroupsLockIcon');
-            const masterToggle = document.getElementById('lightsToggleLightGroups');
-            const addGroupBtn = document.getElementById('addLightGroupBtn');
-            const totalLedInput = document.getElementById('totalLEDCount');
-            const colorOrderInput = document.getElementById('lightColorOrder');
-            const controlsLocked = manageLightGroupsLocked || !isBleConnected();
-
-            if (card) card.classList.toggle('profile-card-locked', manageLightGroupsLocked);
-            if (lockIcon) {
-                lockIcon.textContent = manageLightGroupsLocked ? 'lock' : 'lock_open_right';
-                lockIcon.style.color = manageLightGroupsLocked ? 'var(--lime-green)' : 'var(--high-impact-color)';
-                lockIcon.title = manageLightGroupsLocked
-                    ? 'Unlock light group controls'
-                    : 'Lock light group controls';
-            }
-            if (masterToggle) {
-                masterToggle.disabled = controlsLocked;
-                masterToggle.setAttribute('aria-disabled', controlsLocked ? 'true' : 'false');
-            }
-            if (addGroupBtn) {
-                addGroupBtn.disabled = controlsLocked;
-                addGroupBtn.setAttribute('aria-disabled', controlsLocked ? 'true' : 'false');
-            }
-            if (totalLedInput) {
-                totalLedInput.disabled = controlsLocked;
-                totalLedInput.setAttribute('aria-disabled', controlsLocked ? 'true' : 'false');
-            }
-            if (colorOrderInput) {
-                colorOrderInput.disabled = controlsLocked;
-                colorOrderInput.setAttribute('aria-disabled', controlsLocked ? 'true' : 'false');
-            }
+            // Legacy Light Groups UI retired.
+            return;
         }
 
         function toggleManageLightGroupsLock() {
-            const clickSound = new Audio('toasty/dist/sounds/info/1.mp3');
-            clickSound.play().catch(e => lightingDebugLog('Sound play failed:', e));
+            // Keep stored setting for backward compatibility only.
             manageLightGroupsLocked = !manageLightGroupsLocked;
             localStorage.setItem('manageLightGroupsLocked', manageLightGroupsLocked.toString());
-            syncManageLightGroupsLockUI();
-            renderLightGroupsList();
         }
 
         function syncLightStripConfigLockUI() {
             const card = document.getElementById('lightStripConfigCard');
+            const body = card?.querySelector('.card-body') || null;
             const lockIcon = document.getElementById('lightStripConfigLockIcon');
             const totalLedInput = document.getElementById('totalLEDCount');
             const colorOrderInput = document.getElementById('lightColorOrder');
             const controlsLocked = manageLightGroupsLocked;
 
-            if (card) card.classList.toggle('profile-card-locked', lightStripConfigLocked);
-            if (lockIcon) {
-                lockIcon.textContent = lightStripConfigLocked ? 'lock' : 'lock_open_right';
-                lockIcon.style.color = lightStripConfigLocked ? 'var(--lime-green)' : 'var(--high-impact-color)';
-                lockIcon.title = lightStripConfigLocked
-                    ? 'Unlock light strip configuration'
-                    : 'Lock light strip configuration';
-            }
+            syncSharedCardLockUI({
+                card,
+                body,
+                lockIcon,
+                isLocked: lightStripConfigLocked,
+                lockedTitle: 'Unlock light strip configuration',
+                unlockedTitle: 'Lock light strip configuration'
+            });
             if (totalLedInput) {
                 totalLedInput.disabled = controlsLocked;
                 totalLedInput.setAttribute('aria-disabled', controlsLocked ? 'true' : 'false');
@@ -6485,7 +6290,7 @@ window.addEventListener('beforeunload', function(event) {
             const ledsA = _parseGroupLedIndices('basicGroupALeds');
             const ledsB = _parseGroupLedIndices('basicGroupBLeds');
             if (!ledsA.length && !ledsB.length) {
-                notifyBasicLightsStatus('No valid LED indices in either group.', 'warning');
+                notifyBasicLightsStatus('No valid LED indices in either segment.', 'warning');
                 return;
             }
             // Overlap check — warn but don't block
@@ -6534,7 +6339,7 @@ window.addEventListener('beforeunload', function(event) {
                 await bleManager.sendSystemCommand('lights_master', { enabled: false });
                 await bleManager.sendSystemCommand('lights_clear_all', {});
                 _syncMasterLightState(false);
-                notifyBasicLightsStatus('Groups cleared. Strip off.', 'success');
+                notifyBasicLightsStatus('Segments cleared. Strip off.', 'success');
             } catch (e) {
                 notifyBasicLightsStatus(`Clear failed: ${e?.message || e}`, 'error', { duration: 5000 });
             }
@@ -6565,6 +6370,7 @@ window.addEventListener('beforeunload', function(event) {
         var _basicScenarioLedCountSliderInstance = null;
         var _basicScenarioLedCountSyncing = false;
         var _basicScenarioLedCountCurrent = 11;
+        var _basicScenarioLedCountApplyTimer = null;
         var _basicScenarioBrightnessApplyTimer = null;
         var _basicScenarioConfigApplyTimer = null;
         var _basicLedMapActiveScenario = 'brake';
@@ -6653,10 +6459,17 @@ window.addEventListener('beforeunload', function(event) {
             if (label) label.textContent = `${safePercent}%`;
         }
 
-        function _resolveBasicScenarioLedCount(value) {
+        function _resolveBasicScenarioMinLedCount(forceEnabled = null) {
+            const isEnabled = typeof forceEnabled === 'boolean' ? forceEnabled : !!_basicScenarioStripEnabled;
+            return isEnabled ? 1 : 0;
+        }
+
+        function _resolveBasicScenarioLedCount(value, forceEnabled = null) {
             const parsed = Math.floor(Number(value));
-            if (Number.isFinite(parsed) && parsed >= 0 && parsed <= MAX_LIGHTS_TOTAL_LEDS) return parsed;
-            return BASIC_SCENARIO_DEFAULT_LED_COUNT;
+            const minCount = _resolveBasicScenarioMinLedCount(forceEnabled);
+            const maxCount = Math.min(30, MAX_LIGHTS_TOTAL_LEDS);
+            if (Number.isFinite(parsed)) return Math.max(minCount, Math.min(maxCount, parsed));
+            return Math.max(minCount, Math.min(maxCount, BASIC_SCENARIO_DEFAULT_LED_COUNT));
         }
 
         function _sanitizeBasicScenarioColorOrder(value, fallback = DEFAULT_LIGHT_COLOR_ORDER) {
@@ -6669,9 +6482,11 @@ window.addEventListener('beforeunload', function(event) {
             const colorOrderEl = document.getElementById('basicScenarioColorOrder');
             const safeCount = _resolveBasicScenarioLedCount(config?.ledCount);
             const safeOrder = _sanitizeBasicScenarioColorOrder(config?.colorOrder, getVehicleScopedLightColorOrder());
+            const minLabel = document.getElementById('basicScenarioLedCountMinLabel');
             _basicScenarioLedCountCurrent = safeCount;
             const label = document.getElementById('basicScenarioLedCountLabel');
             if (label) label.textContent = String(safeCount);
+            if (minLabel) minLabel.textContent = String(_resolveBasicScenarioMinLedCount());
             if (_basicScenarioLedCountSliderInstance && typeof _basicScenarioLedCountSliderInstance.value === 'function') {
                 _basicScenarioLedCountSyncing = true;
                 _basicScenarioLedCountSliderInstance.value([0, safeCount]);
@@ -7056,12 +6871,32 @@ window.addEventListener('beforeunload', function(event) {
             syncVehicleLightingDefaultsFromBasicScenario(config);
         }
 
+        function _syncBasicScenarioAddSegmentButton(configLike = null) {
+            const addBtn = document.getElementById('basicScenarioAddSegmentBtn');
+            if (!addBtn) return;
+
+            const config = configLike && typeof configLike === 'object'
+                ? configLike
+                : (_basicScenarioConfig || _normalizeBasicScenarioConfig(_getDefaultBasicScenarioConfig()));
+            const cardCount = _getBasicScenarioCardDefs(config).length;
+            const maxCards = _basicScenarioMaxGroupCount(config);
+            const atMax = cardCount >= maxCards;
+
+            addBtn.disabled = atMax;
+            addBtn.setAttribute('aria-disabled', atMax ? 'true' : 'false');
+            addBtn.title = atMax
+                ? `Max segments reached (${maxCards}) for current LED count.`
+                : 'Add a new segment';
+        }
+
         function renderBasicScenarioList() {
             const container = document.getElementById('basicScenarioList');
             if (!container) return;
             const config = _basicScenarioConfig || _normalizeBasicScenarioConfig(_getDefaultBasicScenarioConfig());
             const cards = _getBasicScenarioCardDefs(config);
             container.innerHTML = '';
+
+            _syncBasicScenarioAddSegmentButton(config);
 
             cards.forEach(card => {
                 const item = document.createElement('div');
@@ -7070,22 +6905,27 @@ window.addEventListener('beforeunload', function(event) {
 
                 const color = config.colors?.[card.mode] || '#888';
                 const ledCount = Object.entries(config.assignment || {}).filter(([, m]) => m === card.mode).length;
+                const countTextColor = _isColorDark(color) ? '#fff' : '#111';
                 const displayName = _getBasicScenarioDisplayName(card.mode, config);
 
                 item.innerHTML = `
                     <div class="basic-scenario-card" data-basic-scenario-mode="${card.mode}">
                     <div class="light-group-info">
                         <div class="light-group-name-row">
-                            <div class="light-group-name">${displayName}</div>
-                            <button type="button" class="light-group-details-toggle basic-scenario-inline-edit" title="Edit ${displayName}" onclick="event.stopPropagation(); basicOpenScenarioGroupModal('${card.mode}')">
-                                <span class="material-symbols-outlined">edit</span>
-                            </button>
-                        </div>
-                    </div>
-                    <div class="light-group-controls">
-                        <div class="basic-scenario-color-count-wrap" title="${displayName} assigned LEDs">
-                            <span class="light-group-color-input basic-scenario-color-chip" style="background:${color};border-color:${color};"></span>
-                            <span class="basic-scenario-color-count">${ledCount}</span>
+                            <div class="basic-scenario-name-inline" title="${displayName} assigned LEDs">
+                                <span class="basic-scenario-color-count-wrap" style="background:${color};border-color:${color};">
+                                    <span class="basic-scenario-color-count" style="color:${countTextColor};">${ledCount}</span>
+                                </span>
+                                <div class="light-group-name">${displayName}</div>
+                                <span
+                                    class="material-symbols-outlined basic-scenario-inline-pencil"
+                                    role="button"
+                                    tabindex="0"
+                                    title="Edit ${displayName}"
+                                    onclick="event.stopPropagation(); basicOpenScenarioGroupModal('${card.mode}')"
+                                    onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();basicOpenScenarioGroupModal('${card.mode}');}"
+                                >edit</span>
+                            </div>
                         </div>
                     </div>
                     </div>
@@ -7101,7 +6941,10 @@ window.addEventListener('beforeunload', function(event) {
         // ==================== LED Strip Map Modal ====================
 
         function _isColorDark(hex) {
-            const h = (hex || '#000').replace('#', '');
+            const raw = String(hex || '#000').replace('#', '').trim();
+            const h = raw.length === 3
+                ? raw.split('').map(ch => ch + ch).join('')
+                : raw;
             const r = parseInt(h.substring(0, 2), 16) || 0;
             const g = parseInt(h.substring(2, 4), 16) || 0;
             const b = parseInt(h.substring(4, 6), 16) || 0;
@@ -7112,6 +6955,10 @@ window.addEventListener('beforeunload', function(event) {
             lightingGroupsDirty = true;
             _isLightingProfileLookDirty = true;
             syncLightingProfileActionButtons();
+        }
+
+        function _isProfileLookLockedForMapping() {
+            return !!lightingControlLocked;
         }
 
         function _renderLedMapPalette() {
@@ -7130,7 +6977,9 @@ window.addEventListener('beforeunload', function(event) {
                 _basicLedMapActiveScenario = null;
                 _renderLedMapPalette();
                 _renderLedMapGrid();
-                _markLedMapDirty();
+                if (!_isProfileLookLockedForMapping()) {
+                    _markLedMapDirty();
+                }
             };
             palette.appendChild(clearPill);
 
@@ -7138,6 +6987,7 @@ window.addEventListener('beforeunload', function(event) {
                 const color = _basicLedMapDraftColors[card.mode] || '#888';
                 const count = Object.values(_basicLedMapDraftAssignment).filter(m => m === card.mode).length;
                 const isActive = _basicLedMapActiveScenario === card.mode;
+                const countTextColor = _isColorDark(color) ? '#fff' : '#111';
                 const displayName = _getBasicScenarioDisplayName(card.mode);
                 const reverseIcon = card.reverse
                     ? '<span class="material-symbols-outlined basic-led-map-mode-icon basic-led-map-mode-icon--reverse">ac_unit</span> '
@@ -7146,12 +6996,14 @@ window.addEventListener('beforeunload', function(event) {
                 const pill = document.createElement('button');
                 pill.type = 'button';
                 pill.className = 'basic-led-map-pill' + (isActive ? ' is-active' : '');
-                pill.innerHTML = `<span class="basic-led-map-pill-swatch" style="background:${color};border-color:${color};"></span><span class="basic-led-map-pill-name">${reverseIcon}${displayName} <span class="basic-led-map-pill-count">${count}</span></span>`;
+                pill.innerHTML = `<span class="basic-led-map-pill-swatch" role="button" tabindex="0" title="Set ${displayName} color" onclick="event.stopPropagation(); basicLedMapPickColor('${card.mode}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();basicLedMapPickColor('${card.mode}');}" style="background:${color};border-color:${color};"><span class="basic-led-map-pill-swatch-count" style="color:${countTextColor};">${count}</span></span><span class="basic-led-map-pill-name">${reverseIcon}${displayName} <span class="material-symbols-outlined basic-led-map-pill-pencil" role="button" tabindex="0" title="Edit ${displayName}" onclick="event.stopPropagation(); basicOpenScenarioGroupModal('${card.mode}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();basicOpenScenarioGroupModal('${card.mode}');}">edit</span></span>`;
                 pill.onclick = () => {
                     _basicLedMapActiveScenario = card.mode;
                     _renderLedMapPalette();
                     _renderLedMapGrid();
-                    _markLedMapDirty();
+                    if (!_isProfileLookLockedForMapping()) {
+                        _markLedMapDirty();
+                    }
                 };
                 palette.appendChild(pill);
             });
@@ -7167,7 +7019,7 @@ window.addEventListener('beforeunload', function(event) {
             if (_basicLedMapActiveScenario === null) {
                 colorInput.disabled = true;
                 colorInput.value = '#e5e7eb';
-                if (labelEl) labelEl.textContent = 'Clear mode selected';
+                if (labelEl) labelEl.textContent = 'No segment selected';
                 return;
             }
 
@@ -7177,6 +7029,18 @@ window.addEventListener('beforeunload', function(event) {
             colorInput.value = color;
             if (labelEl) labelEl.textContent = displayName;
         }
+
+        window.basicEditSelectedSegment = function() {
+            if (_isProfileLookLockedForMapping()) {
+                notifyBasicLightsStatus('Profile Look is locked. Unlock to edit segment names.', 'warning');
+                return;
+            }
+            if (_basicLedMapActiveScenario === null) {
+                notifyBasicLightsStatus('Select a segment first.', 'warning');
+                return;
+            }
+            basicOpenScenarioGroupModal(_basicLedMapActiveScenario);
+        };
 
         function _renderLedMapGrid() {
             const grid = document.getElementById('basicLedMapGrid');
@@ -7218,6 +7082,10 @@ window.addEventListener('beforeunload', function(event) {
                     btn.style.color = _isColorDark(color) ? '#fff' : '#111';
                 }
                 btn.onclick = () => {
+                    if (_isProfileLookLockedForMapping()) {
+                        notifyBasicLightsStatus('Profile Look is locked. Unlock to edit LED mapping.', 'warning');
+                        return;
+                    }
                     if (_basicLedMapActiveScenario === null) {
                         delete _basicLedMapDraftAssignment[i];
                     } else if (mode === _basicLedMapActiveScenario) {
@@ -7311,7 +7179,6 @@ window.addEventListener('beforeunload', function(event) {
         };
 
         window.basicToggleLedMapInline = function() {
-            if (lightingControlLocked) return;
             const inline = document.getElementById('basicLedMapInline');
             if (!inline) return;
             if (inline.style.display !== 'none') {
@@ -7349,9 +7216,9 @@ window.addEventListener('beforeunload', function(event) {
             const isCollapsed = inline.style.display === 'none';
             chevron.classList.toggle('is-collapsed', isCollapsed);
             chevron.title = isCollapsed ? 'Expand LED mapping' : 'Collapse LED mapping';
-            chevron.style.opacity = lightingControlLocked ? '0.4' : '1';
-            chevron.style.pointerEvents = lightingControlLocked ? 'none' : 'auto';
-            chevron.setAttribute('aria-disabled', lightingControlLocked ? 'true' : 'false');
+            chevron.style.opacity = '1';
+            chevron.style.pointerEvents = 'auto';
+            chevron.setAttribute('aria-disabled', 'false');
         }
 
         function syncHardwareSetupCardUI(animateBody = false) {
@@ -7361,7 +7228,6 @@ window.addEventListener('beforeunload', function(event) {
             const chevron = document.getElementById('hardwareSetupChevron');
             // Default is collapsed (true). 'false' means expanded.
             const isCollapsed = localStorage.getItem('hardwareSetupCardCollapsed') !== 'false';
-            if (card) card.classList.toggle('profile-card-locked', hardwareSetupLocked);
             setCollapsibleBodyState(body, isCollapsed, animateBody);
             if (body) {
                 const controls = body.querySelectorAll('input, select, textarea, button');
@@ -7370,15 +7236,18 @@ window.addEventListener('beforeunload', function(event) {
                     control.setAttribute('aria-disabled', hardwareSetupLocked ? 'true' : 'false');
                 });
             }
+            syncSharedCardLockUI({
+                card,
+                body,
+                lockIcon,
+                isLocked: hardwareSetupLocked,
+                lockedTitle: 'Unlock hardware setup',
+                unlockedTitle: 'Lock hardware setup to prevent changes'
+            });
             if (chevron) {
                 chevron.classList.add('card-collapse-chevron');
                 chevron.classList.toggle('is-collapsed', isCollapsed);
                 chevron.title = isCollapsed ? 'Expand hardware setup' : 'Collapse hardware setup';
-            }
-            if (lockIcon) {
-                lockIcon.textContent = hardwareSetupLocked ? 'lock' : 'lock_open_right';
-                lockIcon.style.color = hardwareSetupLocked ? 'var(--lime-green)' : 'var(--high-impact-color)';
-                lockIcon.title = hardwareSetupLocked ? 'Unlock hardware setup' : 'Lock hardware setup to prevent changes';
             }
             syncHardwareSetupSummary();
             syncBasicLedMapInlineToggleUI();
@@ -7395,10 +7264,15 @@ window.addEventListener('beforeunload', function(event) {
                 const i = parseInt(k, 10);
                 return Number.isFinite(i) && i >= 0 && i < ledCount;
             }).length;
-            summaryEl.textContent = `${ledCount} LEDs · ${colorOrder} · ${groupCount} groups · ${assignedCount} assigned`;
+            summaryEl.textContent = `${ledCount} LEDs · ${colorOrder} · ${groupCount} segments · ${assignedCount} assigned`;
         }
 
         window.basicLedMapSelectedColorChange = function(value) {
+            if (_isProfileLookLockedForMapping()) {
+                notifyBasicLightsStatus('Profile Look is locked. Unlock to change segment colors.', 'warning');
+                _syncLedMapSelectedColorInput();
+                return;
+            }
             if (_basicLedMapActiveScenario === null) return;
             _basicLedMapDraftColors[_basicLedMapActiveScenario] = _sanitizeBasicScenarioHexColor(
                 value,
@@ -7409,7 +7283,37 @@ window.addEventListener('beforeunload', function(event) {
             _markLedMapDirty();
         };
 
+        window.basicLedMapPickColor = function(mode) {
+            if (_isProfileLookLockedForMapping()) {
+                notifyBasicLightsStatus('Profile Look is locked. Unlock to change segment colors.', 'warning');
+                return;
+            }
+            if (!_getBasicScenarioCardByMode(mode)) return;
+
+            _basicLedMapActiveScenario = mode;
+            _renderLedMapPalette();
+            _renderLedMapGrid();
+            _syncLedMapSelectedColorInput();
+
+            const colorInput = document.getElementById('basicLedMapSelectedColor');
+            if (!colorInput || colorInput.disabled) return;
+
+            try {
+                if (typeof colorInput.showPicker === 'function') {
+                    colorInput.showPicker();
+                } else {
+                    colorInput.click();
+                }
+            } catch (_) {
+                colorInput.click();
+            }
+        };
+
         window.basicLedMapClearScenario = function() {
+            if (_isProfileLookLockedForMapping()) {
+                notifyBasicLightsStatus('Profile Look is locked. Unlock to edit LED mapping.', 'warning');
+                return;
+            }
             if (_basicLedMapActiveScenario === null) return;
             Object.keys(_basicLedMapDraftAssignment).forEach(k => {
                 if (_basicLedMapDraftAssignment[k] === _basicLedMapActiveScenario) delete _basicLedMapDraftAssignment[k];
@@ -7420,6 +7324,10 @@ window.addEventListener('beforeunload', function(event) {
         };
 
         window.basicLedMapClearAll = function() {
+            if (_isProfileLookLockedForMapping()) {
+                notifyBasicLightsStatus('Profile Look is locked. Unlock to edit LED mapping.', 'warning');
+                return;
+            }
             _basicLedMapDraftAssignment = {};
             _renderLedMapPalette();
             _renderLedMapGrid();
@@ -7462,7 +7370,7 @@ window.addEventListener('beforeunload', function(event) {
                 const result = await _applyBasicScenarioOutput();
                 notifyBasicLightsStatus(
                     result.groups.length
-                        ? `LED strip map saved and applied. Configured groups: ${result.labels.join(', ')}.`
+                        ? `LED strip map saved and applied. Configured segments: ${result.labels.join(', ')}.`
                         : 'LED strip map saved, but no valid LEDs are assigned.',
                     result.groups.length ? 'success' : 'warning'
                 );
@@ -7496,7 +7404,7 @@ window.addEventListener('beforeunload', function(event) {
                 const result = await _applyBasicScenarioOutput();
                 notifyBasicLightsStatus(
                     result.groups.length
-                        ? `${_getBasicScenarioDisplayName(mode)} color applied. Configured groups: ${result.labels.join(', ')}.`
+                        ? `${_getBasicScenarioDisplayName(mode)} color applied. Configured segments: ${result.labels.join(', ')}.`
                         : `${_getBasicScenarioDisplayName(mode)} color saved.`,
                     result.groups.length ? 'success' : 'info'
                 );
@@ -7506,10 +7414,18 @@ window.addEventListener('beforeunload', function(event) {
         };
 
         window.basicOpenScenarioGroupModal = function(mode = null) {
+            if (_isProfileLookLockedForMapping()) {
+                notifyBasicLightsStatus('Profile Look is locked. Unlock to edit segment names.', 'warning');
+                return;
+            }
             const modal = document.getElementById('basicScenarioGroupModal');
             const input = document.getElementById('basicScenarioGroupNameInput');
             const title = document.getElementById('basicScenarioGroupModalTitle');
             const deleteBtn = document.getElementById('basicScenarioGroupDeleteBtn');
+            const icon = document.getElementById('basicScenarioGroupModalIcon');
+            const saveBtn = document.getElementById('basicScenarioGroupSaveBtn');
+            const saveIcon = document.getElementById('basicScenarioGroupSaveIcon');
+            const saveText = document.getElementById('basicScenarioGroupSaveText');
             if (!modal || !input || !title || !deleteBtn) return;
 
             const config = _basicScenarioConfig || _normalizeBasicScenarioConfig(_getDefaultBasicScenarioConfig());
@@ -7519,24 +7435,36 @@ window.addEventListener('beforeunload', function(event) {
             if (mode && !card) return;
 
             _basicScenarioGroupEditMode = card ? card.mode : null;
-            title.textContent = card ? 'Edit Group' : 'Add Group';
+            title.textContent = card ? 'Edit Segment' : 'Add Segment';
             input.value = card ? _getBasicScenarioDisplayName(card.mode, config) : '';
-            input.placeholder = card ? card.label : 'New group name';
+            input.placeholder = card ? card.label : 'New segment name';
             deleteBtn.style.display = card ? '' : 'none';
+            if (icon) icon.textContent = card ? 'edit' : 'add_circle';
+            if (saveIcon) saveIcon.textContent = card ? 'save' : 'add';
+            if (saveText) saveText.textContent = card ? 'Save Changes' : 'Add Segment';
+            if (saveBtn) saveBtn.title = card ? 'Save segment changes' : 'Add this segment';
 
             if (window.bootstrap && bootstrap.Modal) {
                 _basicScenarioGroupModalInstance = bootstrap.Modal.getOrCreateInstance(modal);
                 _basicScenarioGroupModalInstance.show();
+                setTimeout(() => {
+                    input.focus();
+                    input.select();
+                }, 60);
             }
         };
 
         window.basicScenarioGroupSave = function() {
+            if (_isProfileLookLockedForMapping()) {
+                notifyBasicLightsStatus('Profile Look is locked. Unlock to edit segment names.', 'warning');
+                return;
+            }
             const input = document.getElementById('basicScenarioGroupNameInput');
             if (!input) return;
 
             const config = _basicScenarioConfig || _normalizeBasicScenarioConfig(_getDefaultBasicScenarioConfig());
             const cards = _getBasicScenarioCardDefs(config).slice();
-            const providedName = _sanitizeBasicScenarioGroupLabel(input.value, 'Group');
+            const providedName = _sanitizeBasicScenarioGroupLabel(input.value, 'Segment');
             const maxGroups = _basicScenarioMaxGroupCount(config);
 
             if (_basicScenarioGroupEditMode) {
@@ -7550,10 +7478,10 @@ window.addEventListener('beforeunload', function(event) {
                 // Refresh palette so updated display name is shown.
                 _renderLedMapPalette();
                 _markLedMapDirty();
-                notifyBasicLightsStatus(`Group renamed to ${providedName}.`, 'success');
+                notifyBasicLightsStatus(`Segment renamed to ${providedName}.`, 'success');
             } else {
                 if (cards.length >= maxGroups) {
-                    notifyBasicLightsStatus(`Max groups reached (${maxGroups}) for current LED count.`, 'warning');
+                    notifyBasicLightsStatus(`Max segments reached (${maxGroups}) for current LED count.`, 'warning');
                     return;
                 }
                 const existingModes = new Set(cards.map(c => c.mode));
@@ -7573,13 +7501,17 @@ window.addEventListener('beforeunload', function(event) {
                 _renderLedMapGrid();
                 renderBasicScenarioList();
                 _markLedMapDirty();
-                notifyBasicLightsStatus(`Added group ${providedName}.`, 'success');
+                notifyBasicLightsStatus(`Added segment ${providedName}.`, 'success');
             }
 
             if (_basicScenarioGroupModalInstance) _basicScenarioGroupModalInstance.hide();
         };
 
         window.basicScenarioGroupDelete = async function() {
+            if (_isProfileLookLockedForMapping()) {
+                notifyBasicLightsStatus('Profile Look is locked. Unlock to edit segment names.', 'warning');
+                return;
+            }
             const config = _basicScenarioConfig || _normalizeBasicScenarioConfig(_getDefaultBasicScenarioConfig());
             const cards = _getBasicScenarioCardDefs(config);
             const mode = _basicScenarioGroupEditMode;
@@ -7587,7 +7519,7 @@ window.addEventListener('beforeunload', function(event) {
             if (!card) return;
 
             const confirmed = await showActionConfirmDialog(
-                'Delete Group',
+                'Delete Segment',
                 `Delete ${_getBasicScenarioDisplayName(mode, config)}? Assigned LEDs will become unassigned.`,
                 'Delete',
                 'Cancel',
@@ -7633,10 +7565,16 @@ window.addEventListener('beforeunload', function(event) {
             _renderLedMapGrid();
             _markLedMapDirty();
             if (_basicScenarioGroupModalInstance) _basicScenarioGroupModalInstance.hide();
-            notifyBasicLightsStatus(`Deleted group ${_getBasicScenarioDisplayName(mode, config)}. Its LEDs are now available.`, 'success');
+            notifyBasicLightsStatus(`Deleted segment ${_getBasicScenarioDisplayName(mode, config)}. Its LEDs are now available.`, 'success');
         };
 
         window.basicScenarioBrightnessChange = function(value) {
+            if (lightingControlLocked) {
+                const current = _basicScenarioConfig || _normalizeBasicScenarioConfig(_getDefaultBasicScenarioConfig());
+                _syncBasicScenarioBrightnessUI(current.brightnessPercent);
+                notifyBasicLightsStatus('Profile Look is locked. Unlock to change LED brightness.', 'warning');
+                return;
+            }
             const safe = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
             _basicScenarioBrightnessCurrent = safe;
             _syncBasicScenarioBrightnessUI(safe);
@@ -7679,6 +7617,12 @@ window.addEventListener('beforeunload', function(event) {
         }
 
         window.basicScenarioLedCountChange = function(value) {
+            if (hardwareSetupLocked) {
+                const current = _basicScenarioConfig || _normalizeBasicScenarioConfig(_getDefaultBasicScenarioConfig());
+                _syncBasicScenarioCountAndColorOrderUI(current);
+                notifyBasicLightsStatus('Hardware Setup is locked. Unlock to change LED count.', 'warning');
+                return;
+            }
             const safe = _resolveBasicScenarioLedCount(value);
             _basicScenarioLedCountCurrent = safe;
             const label = document.getElementById('basicScenarioLedCountLabel');
@@ -7691,15 +7635,20 @@ window.addEventListener('beforeunload', function(event) {
             _basicScenarioConfig = _normalizeBasicScenarioConfig(_readBasicScenarioConfigFromUI());
             _writeBasicScenarioConfigToUI(_basicScenarioConfig);
             _saveBasicScenarioConfig(_basicScenarioConfig);
-            notifyBasicLightsStatus(`LED count set to ${safe}. Max groups is now ${_basicScenarioMaxGroupCount(_basicScenarioConfig)}.`, 'info');
+            _queueBasicScenarioLedCountApply();
+            notifyBasicLightsStatus(`LED count set to ${safe}. Max segments is now ${_basicScenarioMaxGroupCount(_basicScenarioConfig)}.`, 'info');
             syncHardwareSetupSummary();
         };
 
         window.basicScenarioLedCountStep = function(delta) {
+            if (hardwareSetupLocked) {
+                notifyBasicLightsStatus('Hardware Setup is locked. Unlock to change LED count.', 'warning');
+                return;
+            }
             const base = Number.isFinite(Number(_basicScenarioLedCountCurrent))
                 ? Number(_basicScenarioLedCountCurrent)
                 : _resolveBasicScenarioLedCount(document.getElementById('basicScenarioLedCount')?.value);
-            const next = Math.max(0, Math.min(MAX_LIGHTS_TOTAL_LEDS, Math.round(base + Number(delta || 0))));
+            const next = Math.round(base + Number(delta || 0));
             window.basicScenarioLedCountChange(next);
         };
 
@@ -7786,6 +7735,25 @@ window.addEventListener('beforeunload', function(event) {
             if (picker) picker.value = _sanitizeBasicScenarioHexColor(value, '#f5f5f5');
             basicScenarioConfigChanged();
         };
+
+        function _queueBasicScenarioLedCountApply() {
+            if (!_basicScenarioStripEnabled) return;
+            if (!bleManager || !bleManager.isConnected) return;
+
+            if (_basicScenarioLedCountApplyTimer) {
+                clearTimeout(_basicScenarioLedCountApplyTimer);
+            }
+
+            _basicScenarioLedCountApplyTimer = setTimeout(async () => {
+                _basicScenarioLedCountApplyTimer = null;
+                try {
+                    await _applyBasicScenarioOutput();
+                } catch (error) {
+                    console.warn('[BasicLights] LED count apply failed:', error?.message || error);
+                    notifyBasicLightsStatus(`LED count apply failed: ${error?.message || error}`, 'error', { duration: 3500 });
+                }
+            }, 500);
+        }
 
         function _queueBasicScenarioConfigApply() {
             if (!_basicScenarioStripEnabled) return;
@@ -7894,20 +7862,26 @@ window.addEventListener('beforeunload', function(event) {
         function _syncBasicScenarioStripSwitch() {
             const buttonEl = document.getElementById('basicScenarioStripSwitch');
             const labelEl = document.getElementById('basicScenarioStripLabel');
-            if (!buttonEl) return;
+            const hwButtonEl = document.getElementById('basicScenarioStripSwitchHardware');
+            const hwLabelEl = document.getElementById('basicScenarioStripLabelHardware');
+            if (!buttonEl && !hwButtonEl) return;
             const isOn = !!_basicScenarioStripEnabled;
-            buttonEl.setAttribute('aria-pressed', isOn ? 'true' : 'false');
-            if (isOn) {
-                buttonEl.classList.remove('btn-outline-secondary');
-                buttonEl.classList.add('btn-warning');
-                // buttonEl.querySelector('span.material-symbols-outlined').textContent = 'lightbulb';
-                if (labelEl) labelEl.textContent = 'Lights are ON';
-            } else {
-                buttonEl.classList.remove('btn-warning');
-                buttonEl.classList.add('btn-outline-secondary');
-                // buttonEl.querySelector('span.material-symbols-outlined').textContent = 'light_off';
-                if (labelEl) labelEl.textContent = 'Lights are OFF';
-            }
+            [buttonEl, hwButtonEl].forEach(btn => {
+                if (!btn) return;
+                btn.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+                if (isOn) {
+                    btn.classList.remove('btn-outline-secondary');
+                    btn.classList.add('btn-warning');
+                } else {
+                    btn.classList.remove('btn-warning');
+                    btn.classList.add('btn-outline-secondary');
+                }
+            });
+            if (labelEl) labelEl.textContent = isOn ? 'Lighting Enabled' : 'Lighting Disabled';
+            if (hwLabelEl) hwLabelEl.textContent = isOn ? 'Enabled' : 'Disabled';
+
+            const minLabel = document.getElementById('basicScenarioLedCountMinLabel');
+            if (minLabel) minLabel.textContent = String(_resolveBasicScenarioMinLedCount());
         }
 
         function _buildActiveBasicScenarioGroups() {
@@ -8004,6 +7978,16 @@ window.addEventListener('beforeunload', function(event) {
 
             try {
                 _syncMasterLightState(nextEnabled);
+                if (_basicScenarioStripEnabled) {
+                    const config = _basicScenarioConfig || _normalizeBasicScenarioConfig(_getDefaultBasicScenarioConfig());
+                    const nextLedCount = _resolveBasicScenarioLedCount(config.ledCount, true);
+                    if (Number(config.ledCount) !== nextLedCount || Number(_basicScenarioLedCountCurrent) !== nextLedCount) {
+                        _basicScenarioLedCountCurrent = nextLedCount;
+                        _basicScenarioConfig = _normalizeBasicScenarioConfig(Object.assign({}, config, { ledCount: nextLedCount }));
+                        _writeBasicScenarioConfigToUI(_basicScenarioConfig);
+                        _saveBasicScenarioConfig(_basicScenarioConfig);
+                    }
+                }
                 const result = await _applyBasicScenarioOutput();
 
                 if (!_basicScenarioStripEnabled) {
@@ -8041,7 +8025,12 @@ window.addEventListener('beforeunload', function(event) {
                     rangeSlideDisabled: true,
                     onInput: function(value) {
                         if (_basicScenarioLedCountSyncing) return;
-                        const safe = Math.max(0, Math.min(30, Math.round(Number(value[1]) || 0)));
+                        if (hardwareSetupLocked) {
+                            const current = _basicScenarioConfig || _normalizeBasicScenarioConfig(_getDefaultBasicScenarioConfig());
+                            _syncBasicScenarioCountAndColorOrderUI(current);
+                            return;
+                        }
+                        const safe = _resolveBasicScenarioLedCount(value[1]);
                         basicScenarioLedCountChange(safe);
                     }
                 });
@@ -8059,6 +8048,11 @@ window.addEventListener('beforeunload', function(event) {
                     rangeSlideDisabled: true,
                     onInput: function(value) {
                         if (_basicScenarioBrightnessSyncing) return;
+                        if (lightingControlLocked) {
+                            const current = _basicScenarioConfig || _normalizeBasicScenarioConfig(_getDefaultBasicScenarioConfig());
+                            _syncBasicScenarioBrightnessUI(current.brightnessPercent);
+                            return;
+                        }
                         const safe = Math.max(0, Math.min(100, Math.round(Number(value[1]) || 0)));
                         window.basicScenarioBrightnessChange(safe);
                     }
@@ -8134,8 +8128,7 @@ window.addEventListener('beforeunload', function(event) {
         function syncMasterLightSwitches(isEnabled) {
             const masterToggle = document.getElementById('lightsToggle');
             const dashboardToggle = document.getElementById('lightsToggleDashboard');
-            const lightGroupsToggle = document.getElementById('lightsToggleLightGroups');
-            [masterToggle, dashboardToggle, lightGroupsToggle].forEach(toggleBtn => {
+            [masterToggle, dashboardToggle].forEach(toggleBtn => {
                 if (!toggleBtn) return;
                 toggleBtn.setAttribute('aria-pressed', isEnabled ? 'true' : 'false');
                 toggleBtn.classList.toggle('is-active', isEnabled);
@@ -8244,6 +8237,16 @@ window.addEventListener('beforeunload', function(event) {
             return fallback;
         }
 
+        function resolveGroupPrimaryColor(groupLike) {
+            const group = groupLike && typeof groupLike === 'object' ? groupLike : {};
+            return toHexColor(group.color ?? group.primaryColor ?? '#ffffff', '#ffffff');
+        }
+
+        function resolveGroupSecondaryColor(groupLike) {
+            const group = groupLike && typeof groupLike === 'object' ? groupLike : {};
+            return toHexColor(group.color2 ?? group.secondaryColor ?? group.glitterColor ?? '#000000', '#000000');
+        }
+
         function buildFirmwareGroupPayload(group, groupIndex) {
             const normalized = normalizeLightGroup(group);
             const rawBrightness = Number(normalized.brightness);
@@ -8256,8 +8259,8 @@ window.addEventListener('beforeunload', function(event) {
                 group: Number(groupIndex),
                 name: normalizeLightGroupName(normalized.name || `Group ${groupIndex + 1}`),
                 enabled: !!normalized.enabled,
-                color: toHexColor(normalized.color, '#ffffff'),
-                color2: toHexColor(normalized.color2, '#000000'),
+                color: resolveGroupPrimaryColor(normalized),
+                color2: resolveGroupSecondaryColor(normalized),
                 brightness: Math.max(0, Math.min(100, brightness100)),
                 effect: normalizeEffectNameForEngine(normalized.pattern),
                 speed: Number(normalized.speed ?? 128),
@@ -8338,8 +8341,8 @@ window.addEventListener('beforeunload', function(event) {
                     : 255;
 
                 // Convert hex colors to firmware format (remove #)
-                const colorStr = (group.color || '#ff0000').replace('#', '');
-                const color2Str = (group.color2 || '#000000').replace('#', '');
+                const colorStr = resolveGroupPrimaryColor(group).replace('#', '');
+                const color2Str = resolveGroupSecondaryColor(group).replace('#', '');
 
                 return {
                     name: group.name || 'Unnamed Group',
@@ -8405,164 +8408,19 @@ window.addEventListener('beforeunload', function(event) {
         }
 
         function isolateGroupForPreview(index, draftGroup = null) {
-            const previewGroups = lightGroups.map((group, i) => ({
-                ...group,
-                enabled: i === index
-            }));
-
-            if (index !== null && draftGroup) {
-                previewGroups[index] = {
-                    ...previewGroups[index],
-                    ...draftGroup,
-                    enabled: true
-                };
-            }
-
-            if (index === null && draftGroup) {
-                previewGroups.push({ ...draftGroup, enabled: true });
-            }
-
-            return applyLightsHierarchyToHardware({
-                forceMasterOn: true,
-                groups: previewGroups,
-                masterEnabled: true
-            });
+            // Legacy Light Groups editor retired.
+            return Promise.resolve();
         }
 
         function restoreLightsAfterModal() {
-            if (!lightGroupsStateBeforeModal) {
-                applyLightsHierarchyToHardware();
-                return;
-            }
-
-            // Restore enabled state exactly as it was before edit/test
-            lightGroups = lightGroups.map((group, idx) => ({
-                ...group,
-                enabled: !!lightGroupsStateBeforeModal[idx]?.enabled
-            }));
-
-            saveLightGroups(false);
-            //setMasterLightsEnabled(masterStateBeforeModal, false);
-            applyLightsHierarchyToHardware();
-
+            // Legacy Light Groups editor retired.
             lightGroupsStateBeforeModal = null;
+            return;
         }
 
         function renderLightGroupsList() {
-            const listContainer = document.getElementById('lightGroupsList');
-            const emptyState = document.getElementById('lightGroupsEmptyState');
-            
-            if (!listContainer) return;
-            
-            listContainer.innerHTML = '';
-            
-            if (lightGroups.length === 0) {
-                emptyState.style.display = 'block';
-            } else {
-                emptyState.style.display = 'none';
-                // Render in current order (top = priority 1)
-                lightGroups.forEach((group, index) => {
-                    const item = document.createElement('div');
-                    item.className = 'light-group-item';
-                    item.setAttribute('data-group-id', group.id || '');
-                    item.setAttribute('data-index', index);
-                    
-                    const assignedIndices = normalizeLedIndices(
-                        Array.isArray(group.indices) ? group.indices : group.leds
-                    );
-                    const ledCount = assignedIndices.length;
-                    const ledDisplay = ledCount > 0 ? formatLedRanges(assignedIndices) : '--';
-                    const brightnessPercent = group.brightness !== undefined ?
-                        Math.round(group.brightness * 100 / 255) : 100;
-                    const color = group.color || '#ff0000';
-                    const color2 = group.color2 || '#000000';
-                    const pattern = group.pattern || LIGHT_GROUP_DEFAULT_PATTERN;
-                    const patternDisplay = (pattern === 'Cycle' || pattern === 'Cycle Favorites')
-                        ? `${pattern} (${LIGHT_GROUP_CYCLE_INTERVAL_SECONDS}s)`
-                        : pattern;
-                    const isConfigured = ledCount > 0;
-                    const detailsExpanded = expandedLightGroupIds.has(group.id);
-                    const hasSecondaryColor = color2 !== '#000000' && color2 !== '#00000000';
-                    const warningIcon = !isConfigured
-                        ? '<button type="button" class="light-group-warning-btn" aria-label="No LEDs assigned" data-bs-toggle="popover" data-bs-trigger="click" data-bs-placement="top" data-bs-content="No LED lights assigned."><span class="material-symbols-outlined light-group-warning-icon" aria-hidden="true">warning</span></button>'
-                        : '';
-                    
-                    item.innerHTML = `
-                        <div class="light-group-leading-controls" aria-label="Reorder group">
-                            <button type="button" class="light-group-order-btn" aria-label="Move group up" title="Move up" onclick="moveLightGroup(${index}, -1)" ${(index === 0 || manageLightGroupsLocked || !isBleConnected()) ? 'disabled' : ''}>
-                                <span class="material-symbols-outlined">keyboard_arrow_up</span>
-                            </button>
-                            <button type="button" class="light-group-order-btn" aria-label="Move group down" title="Move down" onclick="moveLightGroup(${index}, 1)" ${(index === lightGroups.length - 1 || manageLightGroupsLocked || !isBleConnected()) ? 'disabled' : ''}>
-                                <span class="material-symbols-outlined">keyboard_arrow_down</span>
-                            </button>
-                        </div>
-                        <div class="light-group-info">
-                            <div class="light-group-name-row">
-                                <div class="light-group-name">${group.name}${warningIcon}</div>
-                            </div>
-                            <div class="light-group-meta-row">
-                                <div class="form-check form-switch m-0 light-group-enabled-toggle-wrap" title="Toggle this light group on or off">
-                                    <input class="form-check-input light-group-enabled-toggle" type="checkbox" ${group.enabled ? 'checked' : ''} ${(manageLightGroupsLocked || !isBleConnected()) ? 'disabled' : ''} aria-label="Toggle ${group.name} on or off">
-                                </div>
-                                <div class="light-group-swatch-row" aria-label="Group colors">
-                                    <span class="light-group-swatch" style="background-color: ${color};" title="Primary color"></span>
-                                    ${hasSecondaryColor ? `<span class="light-group-swatch" style="background-color: ${color2};" title="Secondary color"></span>` : ''}
-                                </div>
-                            </div>
-                            <div class="light-group-details ${detailsExpanded ? 'expanded' : ''}">
-                                <div class="-small">LED Assignment: ${ledDisplay}</div>
-                                <div class="-small">Pattern: ${patternDisplay}</div>
-                                <div class="-small">Brightness: ${brightnessPercent}%</div>
-                            </div>
-                        </div>
-                        <div class="light-group-controls">
-                            <button type="button" class="light-group-details-toggle" aria-label="${detailsExpanded ? 'Collapse details' : 'Expand details'}" title="${detailsExpanded ? 'Collapse details' : 'Expand details'}" onclick="toggleLightGroupDetails('${group.id}')">
-                                <span class="material-symbols-outlined">${detailsExpanded ? 'expand_less' : 'expand_more'}</span>
-                            </button>
-                            <div class="garage-card-overflow dropdown" onclick="event.stopPropagation()" onpointerdown="event.stopPropagation()" onpointerup="event.stopPropagation()">
-                                <button type="button" class="garage-card-overflow-btn dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Light group options" onclick="event.stopPropagation()" onpointerdown="event.stopPropagation()" onpointerup="event.stopPropagation()">
-                                    <span class="material-symbols-outlined">more_vert</span>
-                                </button>
-                                <ul class="dropdown-menu dropdown-menu-end garage-card-menu" onclick="event.stopPropagation()" onpointerdown="event.stopPropagation()" onpointerup="event.stopPropagation()">
-                                    <li>
-                                        <button type="button" class="dropdown-item" ${(manageLightGroupsLocked || !isBleConnected()) ? 'disabled' : ''} onclick="event.stopPropagation(); editLightGroup(${index})" onpointerdown="event.stopPropagation()" onpointerup="event.stopPropagation()">Edit</button>
-                                    </li>
-                                    <li>
-                                        <button type="button" class="dropdown-item text-danger" ${(manageLightGroupsLocked || !isBleConnected()) ? 'disabled' : ''} onclick="event.stopPropagation(); deleteLightGroup(${index})" onpointerdown="event.stopPropagation()" onpointerup="event.stopPropagation()">Delete</button>
-                                    </li>
-                                </ul>
-                            </div>
-                        </div>
-                    `;
-
-                    const enabledInput = item.querySelector('.light-group-enabled-toggle');
-                    if (enabledInput) {
-                        enabledInput.addEventListener('change', () => {
-                            if (!isBleConnected()) {
-                                enabledInput.checked = !enabledInput.checked;
-                                toast.warning('Connect to Bluetooth before editing light groups.');
-                                return;
-                            }
-                            if (manageLightGroupsLocked) {
-                                enabledInput.checked = !enabledInput.checked;
-                                toast.warning('Manage Light Groups is locked. Unlock to make changes.');
-                                return;
-                            }
-                            lightGroups[index].enabled = enabledInput.checked;
-                            saveLightGroups(false);
-                            lightingGroupsDirty = true;
-                            syncLightingProfileActionButtons();
-                            pushLightGroupToESP32(index).catch(error => {
-                                console.error('Failed to push single light group toggle:', error);
-                            });
-                        });
-                    }
-
-                    listContainer.appendChild(item);
-                });
-
-                initLightGroupWarningPopovers(listContainer);
-            }
+            // Legacy Light Groups list retired.
+            return;
         }
 
         function initLightGroupWarningPopovers(scopeElement = document) {
@@ -8615,24 +8473,8 @@ window.addEventListener('beforeunload', function(event) {
         }
 
         function moveLightGroup(index, delta) {
-            if (!isBleConnected()) {
-                toast.warning('Connect to Bluetooth before editing light groups.');
-                return;
-            }
-            if (manageLightGroupsLocked) {
-                toast.warning('Manage Light Groups is locked. Unlock to make changes.');
-                return;
-            }
-            const targetIndex = index + delta;
-            if (index < 0 || index >= lightGroups.length) return;
-            if (targetIndex < 0 || targetIndex >= lightGroups.length) return;
-
-            const previousPositions = captureLightGroupPositions();
-            const [movedGroup] = lightGroups.splice(index, 1);
-            lightGroups.splice(targetIndex, 0, movedGroup);
-
-            saveLightGroups();
-            requestAnimationFrame(() => animateLightGroupReorder(previousPositions));
+            // Legacy Light Groups list retired.
+            return;
         }
 
         function toggleLightGroupDetails(groupId) {
@@ -8783,170 +8625,18 @@ window.addEventListener('beforeunload', function(event) {
         }
 
         function openLightGroupModal(index = null) {
-            currentEditingGroupIndex = index;
-            currentSelectedLEDs = new Set();
-            lightGroupModalSaved = false;
-
-            // Snapshot pre-edit runtime state so Cancel/Close can fully restore it.
-            lightGroupsStateBeforeModal = JSON.parse(JSON.stringify(lightGroups));
-            masterStateBeforeModal = getMasterLightsEnabled();
-            
-            const modal = document.getElementById('lightGroupEditorModal');
-            const titleSpan = document.getElementById('lightGroupEditMode');
-            const nameInput = document.getElementById('lightGroupNameInput');
-            const brightnessSlider = document.getElementById('lightGroupBrightnessSlider');
-            const brightnessValue = document.getElementById('lightGroupBrightnessValue');
-            const patternSelect = document.getElementById('lightGroupPatternSelect');
-            const colorPicker = document.getElementById('lightGroupColorPicker');
-            const colorHex = document.getElementById('lightGroupColorHex');
-            const parsedTotalLEDCount = parseInt(document.getElementById('totalLEDCount').value, 10);
-            const totalLEDCount = Number.isInteger(parsedTotalLEDCount)
-                ? Math.max(0, Math.min(MAX_LIGHTS_TOTAL_LEDS, parsedTotalLEDCount))
-                : getVehicleScopedTotalLEDCount();
-            
-            if (index !== null) {
-                // Edit mode
-                const group = lightGroups[index];
-                titleSpan.textContent = 'Edit';
-                nameInput.value = group.name;
-                const groupIndices = Array.isArray(group.indices) ? group.indices : (Array.isArray(group.leds) ? group.leds : []);
-                groupIndices.forEach(idx => currentSelectedLEDs.add(idx));
-                
-                // Set brightness (convert 0-255 to 0-100 percentage)
-                const brightnessPercent = group.brightness !== undefined ? 
-                    Math.round(group.brightness * 100 / 255) : 80;
-                currentBrightness = brightnessPercent;
-                if (lightGroupBrightnessSliderInstance) {
-                    lightGroupBrightnessSliderInstance.value([0, brightnessPercent]);
-                }
-                updateLightGroupBrightnessThumbLabel(brightnessPercent);
-                brightnessValue.textContent = brightnessPercent + '%';
-
-                // Set intensity (0-255 range)
-                const intensity = group.intensity !== undefined ? group.intensity : 128;
-                currentIntensity = intensity;
-                const intensityValue = document.getElementById('lightGroupIntensityValue');
-                if (lightGroupIntensitySliderInstance) {
-                    lightGroupIntensitySliderInstance.value([0, intensity]);
-                }
-                updateLightGroupIntensityThumbLabel(intensity);
-                if (intensityValue) {
-                    intensityValue.textContent = String(intensity);
-                }
-
-                // Set speed (0-255 range)
-                const speed = group.speed !== undefined ? group.speed : 128;
-                currentSpeed = speed;
-                const speedValue = document.getElementById('lightGroupSpeedValue');
-                if (lightGroupSpeedSliderInstance) {
-                    lightGroupSpeedSliderInstance.value([0, speed]);
-                }
-                updateLightGroupSpeedThumbLabel(speed);
-                if (speedValue) {
-                    speedValue.textContent = String(speed);
-                }
-
-                // Set pattern
-                currentPattern = group.pattern || LIGHT_GROUP_DEFAULT_PATTERN;
-                populateLightGroupPatternOptions(currentPattern);
-                if (patternSelect) {
-                    patternSelect.value = currentPattern;
-                }
-                
-                // Set colors
-                const color = group.color || '#ff0000';
-                const color2 = group.color2 || '#000000';
-                currentColor = color;
-                currentColor2 = color2;
-                colorPicker.value = color;
-                colorHex.value = color.toUpperCase();
-                
-                const colorPicker2 = document.getElementById('lightGroupColorPicker2');
-                const colorHex2 = document.getElementById('lightGroupColorHex2');
-                if (colorPicker2) colorPicker2.value = color2;
-                if (colorHex2) colorHex2.value = color2.toUpperCase();
-            } else {
-                // Add mode
-                titleSpan.textContent = 'Add';
-                nameInput.value = '';
-                currentBrightness = 80;
-                if (lightGroupBrightnessSliderInstance) {
-                    lightGroupBrightnessSliderInstance.value([0, 80]);
-                }
-                updateLightGroupBrightnessThumbLabel(80);
-                brightnessValue.textContent = '80%';
-                
-                currentIntensity = 128;
-                const intensityValue = document.getElementById('lightGroupIntensityValue');
-                if (lightGroupIntensitySliderInstance) {
-                    lightGroupIntensitySliderInstance.value([0, 128]);
-                }
-                updateLightGroupIntensityThumbLabel(128);
-                if (intensityValue) {
-                    intensityValue.textContent = '128';
-                }
-
-                currentSpeed = 128;
-                const speedValue = document.getElementById('lightGroupSpeedValue');
-                if (lightGroupSpeedSliderInstance) {
-                    lightGroupSpeedSliderInstance.value([0, 128]);
-                }
-                updateLightGroupSpeedThumbLabel(128);
-                if (speedValue) {
-                    speedValue.textContent = '128';
-                }
-                
-                currentPattern = LIGHT_GROUP_DEFAULT_PATTERN;
-                populateLightGroupPatternOptions(LIGHT_GROUP_DEFAULT_PATTERN);
-                if (patternSelect) {
-                    patternSelect.value = LIGHT_GROUP_DEFAULT_PATTERN;
-                }
-                currentColor = '#ff0000';
-                currentColor2 = '#000000';
-                colorPicker.value = '#ff0000';
-                colorHex.value = '#FF0000';
-                
-                const colorPicker2 = document.getElementById('lightGroupColorPicker2');
-                const colorHex2 = document.getElementById('lightGroupColorHex2');
-                if (colorPicker2) colorPicker2.value = '#000000';
-                if (colorHex2) colorHex2.value = '#000000';
-            }
-            
-            renderLedGrid(totalLEDCount);
-
-            // While editing, isolate only this group for visual feedback.
-            if (index !== null) {
-                isolateGroupForPreview(index, lightGroups[index]);
-            } else {
-                applyLightsHierarchyToHardware({ masterEnabled: true, groups: [] });
-            }
-            
-            const bsModal = new bootstrap.Modal(modal);
-            bsModal.show();
+            notifyBasicLightsStatus('Legacy group editor is no longer available. Use Segment Mapping instead.', 'info');
+            return;
         }
 
         function addLightGroup() {
-            if (!isBleConnected()) {
-                toast.warning('Connect to Bluetooth before editing light groups.');
-                return;
-            }
-            if (manageLightGroupsLocked) {
-                toast.warning('Manage Light Groups is locked. Unlock to make changes.');
-                return;
-            }
-            openLightGroupModal(null);
+            notifyBasicLightsStatus('Legacy group editor is no longer available. Use Segment Mapping instead.', 'info');
+            return;
         }
 
         function editLightGroup(index) {
-            if (!isBleConnected()) {
-                toast.warning('Connect to Bluetooth before editing light groups.');
-                return;
-            }
-            if (manageLightGroupsLocked) {
-                toast.warning('Manage Light Groups is locked. Unlock to make changes.');
-                return;
-            }
-            openLightGroupModal(index);
+            notifyBasicLightsStatus('Legacy group editor is no longer available. Use Segment Mapping instead.', 'info');
+            return;
         }
 
         function getLedGridColumns() {
@@ -9072,115 +8762,8 @@ window.addEventListener('beforeunload', function(event) {
         }
 
         async function saveLightGroupFromModal() {
-            if (!isBleConnected()) {
-                toast.warning('Connect to Bluetooth before editing light groups.');
-                return;
-            }
-            const nameInput = document.getElementById('lightGroupNameInput');
-            const name = normalizeLightGroupName(nameInput?.value);
-            if (nameInput) nameInput.value = name;
-            
-            if (!name) {
-                await showSimpleNoticeDialog(
-                    'Missing Group Name',
-                    'Please enter a light group name before saving.',
-                    'OK',
-                    'light-group-name-required-overlay'
-                );
-                nameInput.focus();
-                return;
-            }
-            
-            const indices = Array.from(currentSelectedLEDs).sort((a, b) => a - b);
-            const patternSelect = document.getElementById('lightGroupPatternSelect');
-            const selectedPattern = (patternSelect && patternSelect.value) ? patternSelect.value : LIGHT_GROUP_DEFAULT_PATTERN;
-
-            if (indices.length > MAX_LIGHT_GROUP_LEDS) {
-                await showSimpleNoticeDialog(
-                    'Too Many LEDs In Group',
-                    `Each light group can include up to ${MAX_LIGHT_GROUP_LEDS} LEDs. Please reduce the selection and try again.`,
-                    'OK',
-                    'light-group-led-limit-overlay'
-                );
-                return;
-            }
-            
-            // Convert brightness percentage (0-100) to 0-255 scale
-            const brightness255 = Math.round(currentBrightness * 255 / 100);
-            const cycleIntervalSeconds = (selectedPattern === 'Cycle' || selectedPattern === 'Cycle Favorites') ? LIGHT_GROUP_CYCLE_INTERVAL_SECONDS : undefined;
-            
-            if (currentEditingGroupIndex !== null) {
-                // Update existing group while preserving enabled state.
-                const wasEnabled = !!lightGroups[currentEditingGroupIndex]?.enabled;
-                const existingId = lightGroups[currentEditingGroupIndex]?.id || createLightGroupId();
-                lightGroups[currentEditingGroupIndex] = {
-                    id: existingId,
-                    name: name,
-                    indices: indices,
-                    brightness: brightness255,
-                    color: currentColor,
-                    color2: currentColor2,
-                    pattern: selectedPattern,
-                    intensity: currentIntensity,
-                    speed: currentSpeed,
-                    cycleIntervalSeconds,
-                    enabled: wasEnabled
-                };
-                saveLightGroups(false);
-                lightingGroupsDirty = true;
-                syncLightingProfileActionButtons();
-                if (isBleConnected()) {
-                    await pushLightGroupToESP32(currentEditingGroupIndex);
-                }
-                window.toast.success(`Light group "${name}" updated!`);
-            } else {
-                if (lightGroups.length >= LIGHTS_ENGINE_MAX_GROUPS) {
-                    await showSimpleNoticeDialog(
-                        'Group Limit Reached',
-                        `You can create up to ${LIGHTS_ENGINE_MAX_GROUPS} light groups per vehicle.`,
-                        'OK',
-                        'light-group-limit-overlay'
-                    );
-                    return;
-                }
-
-                // Create new group disabled by default so save does not force it on.
-                lightGroups.push({
-                    id: createLightGroupId(),
-                    name: name,
-                    indices: indices,
-                    brightness: brightness255,
-                    color: currentColor,
-                    color2: currentColor2,
-                    pattern: selectedPattern,
-                    intensity: currentIntensity,
-                    speed: currentSpeed,
-                    cycleIntervalSeconds,
-                    enabled: false
-                });
-                saveLightGroups(false);
-                lightingGroupsDirty = true;
-                syncLightingProfileActionButtons();
-                if (isBleConnected()) {
-                    await pushLightGroupToESP32(lightGroups.length - 1);
-                }
-                window.toast.success(`Light group "${name}" created with ${indices.length} LED(s)!`);
-            }
-
-            lightGroupModalSaved = true;
-            
-            // Close modal
-            const modal = bootstrap.Modal.getInstance(document.getElementById('lightGroupEditorModal'));
-            if (modal) modal.hide();
-            
-            currentEditingGroupIndex = null;
-            currentSelectedLEDs.clear();
-            currentBrightness = 80;
-            currentColor = '#ff0000';
-            currentColor2 = '#000000';
-            currentPattern = LIGHT_GROUP_DEFAULT_PATTERN;
-            currentIntensity = 128;
-            currentSpeed = 128;
+            notifyBasicLightsStatus('Legacy group editor is no longer available. Use Segment Mapping instead.', 'info');
+            return;
         }
 
         function setLightGroupColor(color, target = 'primary') {
@@ -9202,47 +8785,8 @@ window.addEventListener('beforeunload', function(event) {
         }
 
         function deleteLightGroup(index) {
-            if (!isBleConnected()) {
-                toast.warning('Connect to Bluetooth before editing light groups.');
-                return;
-            }
-            if (manageLightGroupsLocked) {
-                toast.warning('Manage Light Groups is locked. Unlock to make changes.');
-                return;
-            }
-            const group = lightGroups[index];
-            if (!group) return;
-
-            const existing = document.getElementById('lg-delete-overlay');
-            if (existing) existing.remove();
-
-            const safeName = group.name.replace(/</g, '&lt;');
-            const subtext = lightGroups.length === 1
-                ? 'This is your last light group. You can create new ones anytime.'
-                : 'This cannot be undone.';
-
-            const overlay = document.createElement('div');
-            overlay.id = 'lg-delete-overlay';
-            overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;';
-            overlay.innerHTML = `
-              <div style="background:#1a1a1a;border:1px solid #444;border-radius:12px;padding:24px;max-width:340px;width:100%;color:#fff;">
-                <h5 style="margin:0 0 12px;color:#fff;">Delete Light Group</h5>
-                <p style="margin:0 0 20px;color:#aaa;font-size:0.9rem;">Delete <strong style="color:#fff;">${safeName}</strong>? ${subtext}</p>
-                <div style="display:flex;gap:8px;">
-                                    <button id="lgd-cancel" style="flex:1;padding:10px;border:1px solid #555;border-radius:8px;background:#333;color:#aaa;cursor:pointer;">Cancel</button>
-                                    <button id="lgd-delete" style="flex:1;padding:10px;border:none;border-radius:8px;background:#c0392b;color:#fff;font-weight:600;cursor:pointer;">Delete</button>
-                </div>
-              </div>`;
-            document.body.appendChild(overlay);
-
-            overlay.querySelector('#lgd-cancel').onclick = () => overlay.remove();
-            overlay.querySelector('#lgd-delete').onclick = () => {
-                overlay.remove();
-                lightGroups.splice(index, 1);
-                if (group.id) expandedLightGroupIds.delete(group.id);
-                saveLightGroups();
-                window.toast.success('Light group deleted');
-            };
+            notifyBasicLightsStatus('Legacy group editor is no longer available. Use Segment Mapping instead.', 'info');
+            return;
         }
 
         function parseLEDIndices(str) {
@@ -9273,11 +8817,6 @@ window.addEventListener('beforeunload', function(event) {
 
         // Wire up Light Groups UI events
         window.addEventListener('DOMContentLoaded', async function() {
-            const addBtn = document.getElementById('addLightGroupBtn');
-            if (addBtn) {
-                addBtn.addEventListener('click', addLightGroup);
-            }
-
             const ltSaveBtn2 = document.getElementById('saveNewLightingProfileBtn');
             const ltUpdateBtn2 = document.getElementById('ltProfileUpdateBtn');
             if (ltSaveBtn2) ltSaveBtn2.addEventListener('click', saveAsNewLightingProfile);
@@ -10371,66 +9910,42 @@ window.addEventListener('beforeunload', function(event) {
             const chevron = document.getElementById('drivingProfilesChevron');
             const isCollapsed = localStorage.getItem('drivingProfilesCardCollapsed') === 'true';
 
-            if (card) card.classList.toggle('profile-card-locked', drivingProfilesLocked);
             setCollapsibleBodyState(body, isCollapsed, animateBody);
+            syncSharedCardLockUI({
+                card,
+                body,
+                lockIcon,
+                isLocked: drivingProfilesLocked,
+                lockedTitle: 'Unlock driving profiles',
+                unlockedTitle: 'Lock driving profiles to prevent changes'
+            });
             if (chevron) {
                 chevron.textContent = 'keyboard_arrow_down';
                 chevron.classList.add('card-collapse-chevron');
                 chevron.classList.toggle('is-collapsed', isCollapsed);
                 chevron.title = isCollapsed ? 'Expand driving profiles' : 'Collapse driving profiles';
             }
-            if (lockIcon) {
-                lockIcon.textContent = drivingProfilesLocked ? 'lock' : 'lock_open_right';
-                lockIcon.style.color = drivingProfilesLocked ? 'var(--lime-green)' : 'var(--high-impact-color)';
-                lockIcon.title = drivingProfilesLocked ? 'Unlock driving profiles' : 'Lock driving profiles to prevent changes';
-            }
         }
 
         // ==================== Suspend Suspension ====================
-        let suspensionPaused = false;
+        var suspensionPaused = false;
 
         function updateSuspendSuspensionBtn() {
             const btn = document.getElementById('suspendSuspensionBtn');
             const label = document.getElementById('suspendSuspensionLabel');
-            const dashboardLink = document.getElementById('dashboardSuspendSuspensionLink');
-            const connected = isBleConnected();
-
-            if (btn) {
-                btn.disabled = !connected;
-            }
-
+            if (!btn || !label) return;
+            btn.disabled = !isBleConnected();
             if (suspensionPaused) {
-                if (btn) {
-                    btn.classList.remove('btn-gold', 'btn-outline-secondary');
-                    btn.classList.add('btn-danger');
-                }
-                if (label) {
-                    label.textContent = 'Paused';
-                }
-                if (dashboardLink) {
-                    setDashboardQuickNavDisplay('dashboardSuspendSuspensionLink', 'Paused', 'driving');
-                    dashboardLink.setAttribute('aria-disabled', connected ? 'false' : 'true');
-                }
-                setDashboardSuspensionStatusTone(true);
+                btn.classList.remove('btn-outline-secondary');
+                btn.classList.add('btn-warning');
+                //  btn.querySelector('span.material-symbols-outlined').textContent = 'play_circle';
+                label.textContent = 'Suspension Paused';
             } else {
-                if (btn) {
-                    btn.classList.remove('btn-danger', 'btn-outline-secondary');
-                    btn.classList.add('btn-gold');
-                }
-                if (label) {
-                    label.textContent = 'Active';
-                }
-                if (dashboardLink) {
-                    setDashboardQuickNavDisplay('dashboardSuspendSuspensionLink', 'Active', 'driving');
-                    dashboardLink.setAttribute('aria-disabled', connected ? 'false' : 'true');
-                }
-                setDashboardSuspensionStatusTone(false);
+                btn.classList.remove('btn-warning');
+                btn.classList.add('btn-outline-secondary');
+                //     btn.querySelector('span.material-symbols-outlined').textContent = 'pause_circle';
+                label.textContent = 'Suspension Active';
             }
-        }
-
-        async function handleDashboardSuspendSuspensionToggleNav(event) {
-            event?.preventDefault?.();
-            await toggleSuspendSuspension();
         }
 
         window.toggleSuspendSuspension = async function toggleSuspendSuspension() {
@@ -10971,6 +10486,20 @@ window.addEventListener('beforeunload', function(event) {
                 hasLoadedConfigFromDevice = false;
                 fullConfig = null;
 
+                const placeholderMap = {
+                    reactionSpeedBadge: '--',
+                    rideHeightDisplay: '--',
+                    omegaNDisplay: '--',
+                    zetaDisplay: '--',
+                    rangeDisplay: '--',
+                    frontRearBalanceDisplay: '--'
+                };
+
+                Object.entries(placeholderMap).forEach(([id, value]) => {
+                    const el = document.getElementById(id);
+                    if (el) el.textContent = value;
+                });
+
                 clearDashboardActiveStatus();
             };
 
@@ -10989,13 +10518,8 @@ window.addEventListener('beforeunload', function(event) {
                 loadSettingsFromConfig(data);
                 updateServoSliders(data);
 
-                // If firmware payload omitted servo objects, restore invert states from localStorage.
-                const hasServoConfig = !!(data && data.servos && (
-                    data.servos.frontLeft || data.servos.frontRight || data.servos.rearLeft || data.servos.rearRight
-                ));
-                if (!hasServoConfig) {
-                    restoreServoReversedFromStorage();
-                }
+                // If the firmware config had no servo data, restore invert states from localStorage.
+                restoreServoReversedFromStorage();
 
                 const localProfileSnapshot = getActiveDrivingProfileConfigSnapshot();
                 fullConfig = mergeConfigSnapshots(fullConfig, localProfileSnapshot);
@@ -11174,6 +10698,43 @@ window.addEventListener('beforeunload', function(event) {
         function updateSuspensionSettings(config) {
             if (!config) return;
             
+            // Update Reaction Speed
+            if (config.reactionSpeed !== undefined) {
+                const badge = document.getElementById('reactionSpeedBadge');
+                if (badge) badge.textContent = config.reactionSpeed.toFixed(1);
+            }
+            
+            // Update Ride Height
+            if (config.rideHeightOffset !== undefined) {
+                const display = document.getElementById('rideHeightDisplay');
+                if (display) display.textContent = `${config.rideHeightOffset.toFixed(0)}`;
+            }
+            
+            // Update Bounce Speed (omegaN)
+            if (config.omegaN !== undefined) {
+                const display = document.getElementById('omegaNDisplay');
+                if (display) display.textContent = config.omegaN.toFixed(1);
+            }
+            
+            // Update Bounce Decay (zeta)
+            if (config.zeta !== undefined) {
+                const display = document.getElementById('zetaDisplay');
+                if (display) display.textContent = config.zeta.toFixed(2);
+            }
+
+            // Update Motion Amount (range)
+            if (config.range !== undefined) {
+                const display = document.getElementById('rangeDisplay');
+                if (display) display.textContent = config.range.toFixed(1);
+            }
+            
+            // Update Front/Rear Balance
+            if (config.frontRearBalance !== undefined) {
+                const balancePercent = Math.round(config.frontRearBalance);
+                const display = document.getElementById('frontRearBalanceDisplay');
+                if (display) display.textContent = `${balancePercent}%`;
+            }
+            
             // Restore Tuning Mode (Auto/Custom)
             if (config.tuningConfigMode !== undefined) {
                 setTuningConfigMode(config.tuningConfigMode);
@@ -11193,8 +10754,6 @@ window.addEventListener('beforeunload', function(event) {
             const newZeta     = Number(lerp(0.55, 0.10, t).toFixed(2));
             const newRange    = Number(lerp(0.8,  3.4,  t).toFixed(1));
             const newReact    = Number(lerp(0.25, 0.95, t).toFixed(2));
-                const newDeadband = Number(lerp(0.45, 0.06, t).toFixed(2));
-                const newHyst     = Number(Math.max(0, Math.min(0.5, newDeadband * 0.5)).toFixed(2));
 
             const labels = ['Firm', 'Sport', 'Balanced', 'Touring', 'Relaxed', 'Loose'];
             const thresholds = [16, 33, 50, 66, 83, 100];
@@ -11210,31 +10769,19 @@ window.addEventListener('beforeunload', function(event) {
                 omegaN: newOmegaN,
                 zeta: newZeta,
                 range: newRange,
-                 reactionSpeed: newReact,
-                 inputDeadband: newDeadband,
-                 inputHyst: newHyst
+                reactionSpeed: newReact
             };
             isLoadingTuningConfig = true;
             updateTuningSliders(fakeConfig);
             isLoadingTuningConfig = false;
 
-            // Debounce Auto-mode KV writes while the Drive Mode slider is moving.
-            if (window.__masterFeelKvDebounceTimer) {
-                clearTimeout(window.__masterFeelKvDebounceTimer);
-            }
-
             const k = window.RCDCC_KEYS;
             const canUseKv = !!(bleManager && typeof bleManager.writeValue === 'function' && bleManager.supportsKvUpdates);
             if (canUseKv) {
-                window.__masterFeelKvDebounceTimer = setTimeout(() => {
-                    bleManager.writeValue(k.SUSPENSION_OMEGA_N,   Math.round(newOmegaN * 100)).catch(e => console.error('KV masterFeel omegaN:', e));
-                    bleManager.writeValue(k.SUSPENSION_ZETA,      Math.round(newZeta * 100)).catch(e => console.error('KV masterFeel zeta:', e));
-                    bleManager.writeValue(k.SUSPENSION_RANGE,     Math.round(newRange * 100)).catch(e => console.error('KV masterFeel range:', e));
-                    bleManager.writeValue(k.SUSPENSION_REACT_SPD, Math.round(newReact * 100)).catch(e => console.error('KV masterFeel react:', e));
-                    bleManager.writeValue(k.SUSPENSION_DEADBAND,  Math.round(newDeadband * 100)).catch(e => console.error('KV masterFeel deadband:', e));
-                    bleManager.writeValue(k.SUSPENSION_HYST,      Math.round(newHyst * 100)).catch(e => console.error('KV masterFeel hyst:', e));
-                    window.__masterFeelKvDebounceTimer = null;
-                }, 350);
+                bleManager.writeValue(k.SUSPENSION_OMEGA_N,   Math.round(newOmegaN * 100)).catch(e => console.error('KV masterFeel omegaN:', e));
+                bleManager.writeValue(k.SUSPENSION_ZETA,      Math.round(newZeta * 100)).catch(e => console.error('KV masterFeel zeta:', e));
+                bleManager.writeValue(k.SUSPENSION_RANGE,     Math.round(newRange * 100)).catch(e => console.error('KV masterFeel range:', e));
+                bleManager.writeValue(k.SUSPENSION_REACT_SPD, Math.round(newReact * 100)).catch(e => console.error('KV masterFeel react:', e));
             }
             markPageDirty('tuning');
         }
@@ -11247,46 +10794,30 @@ window.addEventListener('beforeunload', function(event) {
             const custBtn   = document.getElementById('tuningModeCustomBtn');
 
             const isAuto = mode === 'auto';
-            if (masterRow) masterRow.style.display = '';
-            if (driveModeGroup) driveModeGroup.style.display = '';
+            if (masterRow) masterRow.style.display = isAuto ? '' : 'none';
+            if (driveModeGroup) driveModeGroup.style.display = isAuto ? '' : 'none';
 
             const allSuspSliders = ['omegaN', 'zeta', 'range', 'deadband', 'hyst', 'reactionSpeed'];
             allSuspSliders.forEach(key => {
                 const el = document.querySelector(`.slider-stepper-control[data-slider-key="${key}"]`);
                 if (el) {
                     const group = el.closest('.tuning-slider-group');
-                    if (group) group.style.display = '';
+                    if (group) group.style.display = isAuto ? 'none' : '';
                 }
             });
 
             if (autoBtn) {
-                autoBtn.classList.toggle('is-active', isAuto);
-                autoBtn.setAttribute('aria-pressed', isAuto ? 'true' : 'false');
+                autoBtn.classList.toggle('btn-gold',              isAuto);
+                autoBtn.classList.toggle('btn-outline-secondary', !isAuto);
             }
             if (custBtn) {
-                custBtn.classList.toggle('is-active', !isAuto);
-                custBtn.setAttribute('aria-pressed', !isAuto ? 'true' : 'false');
+                custBtn.classList.toggle('btn-gold',              !isAuto);
+                custBtn.classList.toggle('btn-outline-secondary', isAuto);
             }
 
             localStorage.setItem('tuningConfigMode', mode);
             if (!isLoadingTuningConfig && previousMode !== mode) {
                 markPageDirty('tuning');
-            }
-        }
-
-        function setTuningModeCustomForManualAdjust() {
-            if (isLoadingTuningConfig) return;
-            const currentMode = localStorage.getItem('tuningConfigMode') ?? 'auto';
-            if (currentMode !== 'custom') {
-                setTuningConfigMode('custom');
-            }
-        }
-
-        function setTuningModeAutoForDriveModeAdjust() {
-            if (isLoadingTuningConfig) return;
-            const currentMode = localStorage.getItem('tuningConfigMode') ?? 'auto';
-            if (currentMode !== 'auto') {
-                setTuningConfigMode('auto');
             }
         }
 
@@ -11352,6 +10883,7 @@ window.addEventListener('beforeunload', function(event) {
             // Build complete payload with ALL current tuning values
             const payload = {
                 rideHeightOffset: tuningSliderValues.rideHeightOffset,
+                travelDeg: tuningSliderValues.travelDeg,
                 omegaN: tuningSliderValues.omegaN,
                 zeta: tuningSliderValues.zeta,
                 range: tuningSliderValues.range,
@@ -11359,6 +10891,8 @@ window.addEventListener('beforeunload', function(event) {
                 inputHyst: tuningSliderValues.inputHyst,
                 reactionSpeed: tuningSliderValues.reactionSpeed,
                 frontRearBalance: tuningSliderValues.frontRearBalance,
+                cornerGain: tuningSliderValues.cornerGain,
+                cornerResponse: tuningSliderValues.cornerResponse,
                 sampleRate: tuningSliderValues.sampleRate
             };
             
@@ -11476,16 +11010,6 @@ window.addEventListener('beforeunload', function(event) {
             saveServoParameter(servoName, 'min', normalizedMin);
         }
 
-        function updateTuningParamLabel(labelId, value, min, max, labels) {
-            const label = document.getElementById(labelId);
-            if (!label) return;
-            const range = max - min;
-            const normalizedVal = (value - min) / range;
-            let idx = Math.round(normalizedVal * (labels.length - 1));
-            idx = Math.max(0, Math.min(labels.length - 1, idx));
-            label.textContent = labels[idx];
-        }
-
         function initTuningSliders() {
             // Helper function to update tuning slider thumb label
             function updateTuningThumbLabel(sliderId, value, decimals = 0) {
@@ -11526,7 +11050,6 @@ window.addEventListener('beforeunload', function(event) {
                 tuningSliderPendingSave[sliderKey] = false;
 
                 if (tuningSliderLocks[sliderKey]) return;
-                if (isCornerAssistDependentSliderDisabled(sliderKey)) return;
 
                 const canUseKv = !!(bleManager && typeof bleManager.writeValue === 'function' && bleManager.supportsKvUpdates);
                 const k = window.RCDCC_KEYS;
@@ -11541,11 +11064,6 @@ window.addEventListener('beforeunload', function(event) {
                     } else {
                         saveTuningSliderValue('rideHeight', tuningSliderValues.rideHeightOffset);
                     }
-                    return;
-                }
-
-                if (sliderKey === 'travelDeg') {
-                    tuningKvWrite(k.SUSPENSION_TRAVEL_DEG, Math.round(tuningSliderValues.travelDeg || 0), 'travelDeg', tuningSliderValues.travelDeg);
                     return;
                 }
 
@@ -11585,6 +11103,16 @@ window.addEventListener('beforeunload', function(event) {
                     return;
                 }
 
+                if (sliderKey === 'travelDeg') {
+                    tuningKvWrite(k.SUSPENSION_TRAVEL_DEG, Math.round(tuningSliderValues.travelDeg || 0), 'travelDeg', tuningSliderValues.travelDeg);
+                    return;
+                }
+
+                if (sliderKey === 'sensorRate') {
+                    saveTuningSliderValue('sensorRate', tuningSliderValues.sampleRate);
+                    return;
+                }
+
                 if (sliderKey === 'cornerGain') {
                     tuningKvWrite(k.SUSPENSION_CORNER_GAIN, Math.round((tuningSliderValues.cornerGain || 0) * 100), 'cornerGain', tuningSliderValues.cornerGain);
                     return;
@@ -11593,10 +11121,6 @@ window.addEventListener('beforeunload', function(event) {
                 if (sliderKey === 'cornerResponse') {
                     tuningKvWrite(k.SUSPENSION_CORNER_RESP, Math.round((tuningSliderValues.cornerResponse || 0) * 100), 'cornerResponse', tuningSliderValues.cornerResponse);
                     return;
-                }
-
-                if (sliderKey === 'sensorRate') {
-                    saveTuningSliderValue('sensorRate', tuningSliderValues.sampleRate);
                 }
             }
 
@@ -11633,14 +11157,13 @@ window.addEventListener('beforeunload', function(event) {
                 value: [0, 50],
                 min: 0,
                 max: 100,
-                step: 5,
+                step: 1,
                 thumbsDisabled: [true, false],
                 rangeSlideDisabled: true,
                 onInput: function(value, userInteraction) {
                     const val = Math.round(value[1]);
                     tuningSliderValues.rideHeightOffset = val;
                     updateTuningThumbLabel('sliderRideHeight', val, 0);
-                    updateTuningParamLabel('rideHeightLabel', val, 0, 100, ['Lowest', 'Mid', 'Highest']);
                     if (!isLoadingTuningConfig) {
                         markPageDirty('tuning');
                         tuningSliderPendingSave.rideHeight = true;
@@ -11653,7 +11176,7 @@ window.addEventListener('beforeunload', function(event) {
             updateTuningParamLabel('rideHeightLabel', 50, 0, 100, ['Lowest', 'Mid', 'Highest']);
             attachReleaseSaveHandler(rideHeightElement, 'rideHeight');
 
-            // Initialize Travel Range - 10-160 degrees
+            // Initialize Travel Range - 10-170 degrees
             let travelElement = document.querySelector('#sliderTravelDeg');
             const travelInstance = rangeSlider(travelElement, {
                 value: [10, 160],
@@ -11674,8 +11197,8 @@ window.addEventListener('beforeunload', function(event) {
                 }
             });
             tuningSliderInstances.travelDeg = { element: travelElement, instance: travelInstance };
-            updateTuningThumbLabel('sliderTravelDeg', 170, 0);
-            updateTuningParamLabel('travelDegLabel', 170, 10, 170, ['Tight', 'Balanced', 'Wide']);
+            updateTuningThumbLabel('sliderTravelDeg', 160, 0);
+            updateTuningParamLabel('travelDegLabel', 160, 10, 170, ['Tight', 'Balanced', 'Wide']);
             attachReleaseSaveHandler(travelElement, 'travelDeg');
 
             // Initialize Bounce Speed (omegaN) - 0.5-15.0 rad/s
@@ -11690,9 +11213,7 @@ window.addEventListener('beforeunload', function(event) {
                 onInput: function(value, userInteraction) {
                     tuningSliderValues.omegaN = value[1];
                     updateTuningThumbLabel('sliderOmegaN', value[1], 1);
-                    updateTuningParamLabel('omegaNLabel', value[1], 0.5, 15.0, ['Slow', 'Balanced', 'Fast']);
                     if (!isLoadingTuningConfig) {
-                        setTuningModeCustomForManualAdjust();
                         markPageDirty('tuning');
                         tuningSliderPendingSave.omegaN = true;
                     }
@@ -11715,9 +11236,7 @@ window.addEventListener('beforeunload', function(event) {
                 onInput: function(value, userInteraction) {
                     tuningSliderValues.zeta = value[1];
                     updateTuningThumbLabel('sliderZeta', value[1], 2);
-                    updateTuningParamLabel('zetaLabel', value[1], 0.05, 0.95, ['Bouncy', 'Balanced', 'Firm']);
                     if (!isLoadingTuningConfig) {
-                        setTuningModeCustomForManualAdjust();
                         markPageDirty('tuning');
                         tuningSliderPendingSave.zeta = true;
                     }
@@ -11740,9 +11259,7 @@ window.addEventListener('beforeunload', function(event) {
                 onInput: function(value, userInteraction) {
                     tuningSliderValues.range = value[1];
                     updateTuningThumbLabel('sliderRange', value[1], 1);
-                    updateTuningParamLabel('rangeLabel', value[1], 0.1, 4.0, ['Small', 'Normal', 'Large']);
                     if (!isLoadingTuningConfig) {
-                        setTuningModeCustomForManualAdjust();
                         markPageDirty('tuning');
                         tuningSliderPendingSave.range = true;
                     }
@@ -11765,7 +11282,6 @@ window.addEventListener('beforeunload', function(event) {
                 onInput: function(value, userInteraction) {
                     tuningSliderValues.inputDeadband = value[1];
                     updateTuningThumbLabel('sliderDeadband', value[1], 2);
-                    updateTuningParamLabel('deadbandLabel', value[1], 0.0, 1.0, ['Off', 'Normal', 'High']);
                     if (!isLoadingTuningConfig) {
                         markPageDirty('tuning');
                         tuningSliderPendingSave.deadband = true;
@@ -11783,13 +11299,12 @@ window.addEventListener('beforeunload', function(event) {
                 value: [0.0, 0.15],
                 min: 0.0,
                 max: 0.5,
-                step: 0.01,
+                step: 0.05,
                 thumbsDisabled: [true, false],
                 rangeSlideDisabled: true,
                 onInput: function(value, userInteraction) {
                     tuningSliderValues.inputHyst = value[1];
                     updateTuningThumbLabel('sliderHyst', value[1], 2);
-                    updateTuningParamLabel('hystLabel', value[1], 0.0, 0.5, ['Off', 'Normal', 'High']);
                     if (!isLoadingTuningConfig) {
                         markPageDirty('tuning');
                         tuningSliderPendingSave.hyst = true;
@@ -11815,7 +11330,6 @@ window.addEventListener('beforeunload', function(event) {
                         tuningSliderValues.masterFeel = Math.round(value[1]);
                         updateTuningThumbLabel('sliderMasterFeel', tuningSliderValues.masterFeel, 0);
                         if (!isLoadingTuningConfig) {
-                            setTuningModeAutoForDriveModeAdjust();
                             updateMasterFeel(tuningSliderValues.masterFeel);
                         }
                         syncTuningStepperButtons();
@@ -11826,21 +11340,19 @@ window.addEventListener('beforeunload', function(event) {
                 attachReleaseSaveHandler(masterFeelElement, 'masterFeel');
             }
 
-            // Initialize Reaction Speed - Horizontal slider (0.1-1.0)
+            // Initialize Reaction Speed - Horizontal slider (0.1-5.0)
             let reactionElement = document.querySelector('#sliderReactionSpeed');
             const reactionInstance = rangeSlider(reactionElement, {
                 value: [0.1, 1.0],
                 min: 0.1,
-                max: 1.0,
+                max: 5.0,
                 step: 0.1,
                 thumbsDisabled: [true, false],
                 rangeSlideDisabled: true,
                 onInput: function(value, userInteraction) {
                     tuningSliderValues.reactionSpeed = value[1];
                     updateTuningThumbLabel('sliderReactionSpeed', value[1], 1);
-                    updateTuningParamLabel('reactionSpeedLabel', value[1], 0.1, 1.0, ['Slow', 'Balanced', 'Fast']);
                     if (!isLoadingTuningConfig) {
-                        setTuningModeCustomForManualAdjust();
                         markPageDirty('tuning');
                         tuningSliderPendingSave.reactionSpeed = true;
                     }
@@ -11857,13 +11369,12 @@ window.addEventListener('beforeunload', function(event) {
                 value: [0, 50],
                 min: 0,
                 max: 100,
-                step: 5,
+                step: 1,
                 thumbsDisabled: [true, false],
                 rangeSlideDisabled: true,
                 onInput: function(value, userInteraction) {
                     tuningSliderValues.frontRearBalance = Math.round(value[1]);
                     updateTuningThumbLabel('sliderBalance', tuningSliderValues.frontRearBalance, 0);
-                    updateTuningParamLabel('balanceLabel', tuningSliderValues.frontRearBalance, 0, 100, ['Rear', 'Balanced', 'Front']);
                     if (!isLoadingTuningConfig) {
                         markPageDirty('tuning');
                         tuningSliderPendingSave.balance = true;
@@ -11873,7 +11384,6 @@ window.addEventListener('beforeunload', function(event) {
             });
             tuningSliderInstances.balance = { element: balanceElement, instance: balanceInstance };
             updateTuningThumbLabel('sliderBalance', 50, 0);
-            updateTuningParamLabel('balanceLabel', 50, 0, 100, ['Rear', 'Balanced', 'Front']);
             attachReleaseSaveHandler(balanceElement, 'balance');
 
             // Initialize Corner Strength - -2.0 to 2.0
@@ -11952,16 +11462,11 @@ window.addEventListener('beforeunload', function(event) {
 
                     control.querySelectorAll('.slider-stepper-btn').forEach(button => {
                         button.addEventListener('click', () => {
-                            if (tuningSliderLocks[sliderKey] || localStorage.getItem('tuningParametersLocked') === 'true' || isCornerAssistDependentSliderDisabled(sliderKey)) return;
+                            if (tuningSliderLocks[sliderKey] || localStorage.getItem('tuningParametersLocked') === 'true') return;
                             const current = normalizeTuningStepperValue(sliderKey, getTuningStepperCurrentValue(sliderKey));
                             const nextValue = normalizeTuningStepperValue(sliderKey, current + (Number(button.dataset.direction) || 0) * config.step);
                             if (nextValue === current) return;
                             setTuningSliderElementValue(sliderKey, config.min, nextValue);
-                            if (sliderKey === 'masterFeel' && !isLoadingTuningConfig) {
-                                // Ensure Auto Mode linked sliders update even for stepper-driven changes.
-                                setTuningModeAutoForDriveModeAdjust();
-                                updateMasterFeel(nextValue);
-                            }
                             commitTuningSliderSave(sliderKey);
                             syncTuningStepperButtons();
                         });
@@ -11982,7 +11487,6 @@ window.addEventListener('beforeunload', function(event) {
                 onInput: function(value, userInteraction) {
                     tuningSliderValues.sampleRate = Math.round(value[1]);
                     updateTuningThumbLabel('sliderSensorRate', tuningSliderValues.sampleRate, 0);
-                    updateTuningParamLabel('sensorRateLabel', tuningSliderValues.sampleRate, 5, 50, ['Low', 'Balanced', 'High']);
                     if (!isLoadingTuningConfig) {
                         markPageDirty('tuning');
                         tuningSliderPendingSave.sensorRate = true;
@@ -11992,7 +11496,6 @@ window.addEventListener('beforeunload', function(event) {
             });
             tuningSliderInstances.sensorRate = { element: sensorElement, instance: sensorInstance };
             updateTuningThumbLabel('sliderSensorRate', 25, 0);
-            updateTuningParamLabel('sensorRateLabel', 25, 5, 50, ['Low', 'Balanced', 'High']);
             attachReleaseSaveHandler(sensorElement, 'sensorRate');
             bindTuningStepperButtons();
             syncTuningStepperButtons();
@@ -12016,6 +11519,7 @@ window.addEventListener('beforeunload', function(event) {
 
         // Track locked state for servo sliders
         let servoRangeLocked = false;
+        let servoTrimLocked = false;
         let servoRotationLocked = false;
         let rcdccConfigurationLocked = false;
 
@@ -12024,10 +11528,10 @@ window.addEventListener('beforeunload', function(event) {
 
         // Store servo slider instances for later updates
         const servoSliderInstances = {
-            frontLeft: { minElement: null, maxElement: null, minInstance: null, maxInstance: null, lastMinValue: 10, lastMaxValue: 170 },
-            frontRight: { minElement: null, maxElement: null, minInstance: null, maxInstance: null, lastMinValue: 10, lastMaxValue: 170 },
-            rearLeft: { minElement: null, maxElement: null, minInstance: null, maxInstance: null, lastMinValue: 10, lastMaxValue: 170 },
-            rearRight: { minElement: null, maxElement: null, minInstance: null, maxInstance: null, lastMinValue: 10, lastMaxValue: 170 }
+            frontLeft: { minElement: null, maxElement: null, trimElement: null, minInstance: null, maxInstance: null, trimInstance: null, lastMinValue: 10, lastMaxValue: 170, lastTrimValue: 0 },
+            frontRight: { minElement: null, maxElement: null, trimElement: null, minInstance: null, maxInstance: null, trimInstance: null, lastMinValue: 10, lastMaxValue: 170, lastTrimValue: 0 },
+            rearLeft: { minElement: null, maxElement: null, trimElement: null, minInstance: null, maxInstance: null, trimInstance: null, lastMinValue: 10, lastMaxValue: 170, lastTrimValue: 0 },
+            rearRight: { minElement: null, maxElement: null, trimElement: null, minInstance: null, maxInstance: null, trimInstance: null, lastMinValue: 10, lastMaxValue: 170, lastTrimValue: 0 }
         };
 
         // Debounce timers for servo parameter saves
@@ -12050,31 +11554,32 @@ window.addEventListener('beforeunload', function(event) {
             }
 
             // Degree → microsecond conversions (matching pushConfigPayload Phase 1 logic)
-            const degToUs = (d) => 1000 + Math.round((Number(d) || 0) / 180 * 1000);
+            const degToUs     = (d) => 1000 + Math.round((Number(d) || 0) / 180 * 1000);
+            const trimDegToUs = (d) => 1500 + Math.round((Number(d) || 0) * (1000 / 180));
 
             // Phase 2: KV write helper for servo params with firmware gate
             function servoKvWrite(kvKey, kvValue, legacyServoName, legacyParam, legacyValue) {
                 const canUseKv = !!(bleManager && typeof bleManager.writeValue === 'function' && bleManager.supportsKvUpdates);
                 if (canUseKv) {
                     markPageDirty('servo');
-                    bleManager.writeValue(kvKey, kvValue)
-                        .then(() => scheduleHardwareAutoSave())
-                        .catch(e => console.error('KV write servo failed:', e));
+                    bleManager.writeValue(kvKey, kvValue).catch(e => console.error('KV write servo failed:', e));
                 } else {
                     saveServoParameter(legacyServoName, legacyParam, legacyValue);
                 }
             }
 
             const servoPendingSave = {
-                frontLeft: { min: false, max: false },
-                frontRight: { min: false, max: false },
-                rearLeft: { min: false, max: false },
-                rearRight: { min: false, max: false }
+                frontLeft: { min: false, max: false, trim: false },
+                frontRight: { min: false, max: false, trim: false },
+                rearLeft: { min: false, max: false, trim: false },
+                rearRight: { min: false, max: false, trim: false }
             };
 
             function commitServoSliderSave(servoName, sliderType) {
                 if (!servoPendingSave[servoName] || !servoPendingSave[servoName][sliderType]) return;
                 servoPendingSave[servoName][sliderType] = false;
+
+                if (sliderType === 'trim' && servoTrimLocked) return;
 
                 const sliderData = servoSliderInstances[servoName];
                 const values = servoSliderValues[servoName];
@@ -12108,6 +11613,17 @@ window.addEventListener('beforeunload', function(event) {
                     return;
                 }
 
+                // trim
+                const trimValue = Math.round(values.trim);
+                if (trimValue === sliderData.lastTrimValue) return;
+                const trimKeyMap = {
+                    frontLeft: window.RCDCC_KEYS.SERVO_FL_TRIM,
+                    frontRight: window.RCDCC_KEYS.SERVO_FR_TRIM,
+                    rearLeft: window.RCDCC_KEYS.SERVO_RL_TRIM,
+                    rearRight: window.RCDCC_KEYS.SERVO_RR_TRIM
+                };
+                servoKvWrite(trimKeyMap[servoName], trimDegToUs(trimValue), servoName, 'trim', trimValue);
+                sliderData.lastTrimValue = trimValue;
             }
 
             function attachServoReleaseSaveHandler(sliderElement, servoName, sliderType) {
@@ -12128,6 +11644,7 @@ window.addEventListener('beforeunload', function(event) {
                 Object.entries(servoPendingSave).forEach(([servoName, pending]) => {
                     if (pending.min) commitServoSliderSave(servoName, 'min');
                     if (pending.max) commitServoSliderSave(servoName, 'max');
+                    if (pending.trim) commitServoSliderSave(servoName, 'trim');
                 });
             }
 
@@ -12146,9 +11663,16 @@ window.addEventListener('beforeunload', function(event) {
             // Safe defaults: min=10, max=170 to prevent mechanical damage
             const defaultMin = 10;
             const defaultMax = 170;
+            const defaultTrim = 0;
 
-            // Initialize per-servo sliders (Min, Max) for each corner
+            // Initialize per-servo sliders (Trim, Min, Max) for each corner
             const servoKeys = ['frontLeft', 'frontRight', 'rearLeft', 'rearRight'];
+            const servoTrimIds = {
+                frontLeft: 'sliderFrontLeftTrim',
+                frontRight: 'sliderFrontRightTrim',
+                rearLeft: 'sliderRearLeftTrim',
+                rearRight: 'sliderRearRightTrim'
+            };
             const servoMinIds = {
                 frontLeft: 'sliderFrontLeftMin',
                 frontRight: 'sliderFrontRightMin',
@@ -12163,6 +11687,32 @@ window.addEventListener('beforeunload', function(event) {
             };
 
             servoKeys.forEach(function(servoName) {
+                // Trim slider (-30 to +30)
+                const trimEl = document.querySelector(`#${servoTrimIds[servoName]}`);
+                if (trimEl) {
+                    const trimInst = rangeSlider(trimEl, {
+                        value: [-30, defaultTrim],
+                        min: -30,
+                        max: 30,
+                        step: 1,
+                        thumbsDisabled: [true, false],
+                        rangeSlideDisabled: true,
+                        onInput: function(value) {
+                            updateSingleThumbLabel(servoTrimIds[servoName], value[1]);
+                            if (!isLoadingTuningConfig && !servoTrimLocked) {
+                                servoSliderValues[servoName].trim = Math.round(value[1]);
+                                markPageDirty('servo');
+                                servoPendingSave[servoName].trim = true;
+                            }
+                            syncServoTrimStepperButtons();
+                        }
+                    });
+                    servoSliderInstances[servoName].trimElement = trimEl;
+                    servoSliderInstances[servoName].trimInstance = trimInst;
+                    updateSingleThumbLabel(servoTrimIds[servoName], defaultTrim);
+                    attachServoReleaseSaveHandler(trimEl, servoName, 'trim');
+                }
+
                 // Min slider (0 to 180)
                 const minEl = document.querySelector(`#${servoMinIds[servoName]}`);
                 if (minEl) {
@@ -12226,68 +11776,41 @@ window.addEventListener('beforeunload', function(event) {
                 }
             });
 
-            function persistServoReverseSelection(servoName, abbrev, isReversed) {
-                servoSliderValues[servoName].reversed = isReversed;
-
-                try {
-                    const stored = JSON.parse(localStorage.getItem(SERVO_REVERSED_STORAGE_KEY) || '{}');
-                    stored[servoName] = isReversed;
-                    localStorage.setItem(SERVO_REVERSED_STORAGE_KEY, JSON.stringify(stored));
-                } catch (_) {}
-
-                syncServoDirectionButtons(servoName);
-
-                const canUseKv = !!(bleManager && typeof bleManager.writeValue === 'function' && bleManager.supportsKvUpdates);
-                if (canUseKv) {
-                    markPageDirty('servo');
-                    bleManager.writeValue(window.RCDCC_KEYS[`SERVO_${abbrev}_REVERSE`], isReversed ? 1 : 0)
-                        .then(() => scheduleHardwareAutoSave())
-                        .catch(e => console.error(`KV write ${abbrev}_REVERSE failed:`, e));
-                } else {
-                    saveServoParameter(servoName, 'reversed', isReversed);
-                }
-            }
-
-            // Raise-direction handlers
+            // Invert toggle handlers
             const invertAbbrevMap = { frontLeft: 'FL', frontRight: 'FR', rearLeft: 'RL', rearRight: 'RR' };
             servoKeys.forEach(function(servoName) {
                 const abbrev = invertAbbrevMap[servoName];
                 const invertToggle = document.getElementById(`servo${abbrev}Invert`);
                 if (invertToggle) {
-                    if (invertToggle.dataset.bound !== 'true') {
-                        invertToggle.dataset.bound = 'true';
-                        invertToggle.addEventListener('change', function() {
-                            if (rcdccConfigurationLocked) {
-                                this.checked = !this.checked;
-                                return;
-                            }
-                            persistServoReverseSelection(servoName, abbrev, this.checked);
-                        });
-                    }
-                }
-
-                document.querySelectorAll(`.servo-direction-choice-btn[data-servo-test-key="${servoName}"]`).forEach((button) => {
-                    if (button.dataset.bound === 'true') return;
-                    button.dataset.bound = 'true';
-                    button.addEventListener('click', async function() {
-                        if (rcdccConfigurationLocked) return;
-
-                        const nextReversed = this.getAttribute('data-servo-reversed') === 'true';
-                        const testDir = Number(this.getAttribute('data-servo-test-dir'));
-
-                        if (invertToggle) {
-                            invertToggle.checked = nextReversed;
-                            invertToggle.dispatchEvent(new Event('change', { bubbles: true }));
+                    invertToggle.addEventListener('change', function() {
+                        const isReversed = this.checked;
+                        // Keep in-memory state in sync
+                        servoSliderValues[servoName].reversed = isReversed;
+                        // Persist reversed states to localStorage so they survive restart
+                        try {
+                            const stored = JSON.parse(localStorage.getItem(SERVO_REVERSED_STORAGE_KEY) || '{}');
+                            stored[servoName] = isReversed;
+                            localStorage.setItem(SERVO_REVERSED_STORAGE_KEY, JSON.stringify(stored));
+                        } catch (_) {}
+                        const canUseKv = !!(bleManager && typeof bleManager.writeValue === 'function' && bleManager.supportsKvUpdates);
+                        if (canUseKv) {
+                            markPageDirty('servo');
+                            bleManager.writeValue(window.RCDCC_KEYS[`SERVO_${abbrev}_REVERSE`], isReversed ? 1 : 0)
+                                .catch(e => console.error(`KV write ${abbrev}_REVERSE failed:`, e));
                         } else {
-                            persistServoReverseSelection(servoName, abbrev, nextReversed);
+                            saveServoParameter(servoName, 'reversed', isReversed);
                         }
-
-                        await window.runServoTestAction(servoName, testDir);
                     });
-                });
-
-                syncServoDirectionButtons(servoName);
+                }
             });
+
+            function setServoTrimSliderElementValue(servoName, newValue) {
+                const sliderData = servoSliderInstances[servoName];
+                if (!sliderData || !sliderData.trimInstance || !sliderData.trimElement) return;
+                const normalizedValue = normalizeServoTrimStepperValue(servoName, newValue);
+                sliderData.trimInstance.value([-30, normalizedValue]);
+                sliderData.trimElement.dispatchEvent(new Event('input', { bubbles: true }));
+            }
 
             function setServoMinSliderElementValue(servoName, newValue) {
                 const sliderData = servoSliderInstances[servoName];
@@ -12303,6 +11826,29 @@ window.addEventListener('beforeunload', function(event) {
                 const clamped = normalizeServoMaxStepperValue(servoName, newValue);
                 sliderData.maxInstance.value([0, clamped]);
                 sliderData.maxElement.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+
+            function bindServoTrimStepperButtons() {
+                document.querySelectorAll('.slider-stepper-control[data-servo-trim]').forEach(control => {
+                    if (control.dataset.bound === 'true') return;
+                    control.dataset.bound = 'true';
+
+                    const servoName = control.dataset.servoTrim;
+                    const config = servoTrimStepperConfigs[servoName];
+                    if (!config) return;
+
+                    control.querySelectorAll('.slider-stepper-btn').forEach(button => {
+                        button.addEventListener('click', () => {
+                            if (servoTrimLocked) return;
+                            const current = normalizeServoTrimStepperValue(servoName, servoSliderValues?.[servoName]?.trim);
+                            const nextValue = normalizeServoTrimStepperValue(servoName, current + (Number(button.dataset.direction) || 0) * config.step);
+                            if (nextValue === current) return;
+                            setServoTrimSliderElementValue(servoName, nextValue);
+                            commitServoSliderSave(servoName, 'trim');
+                            syncServoTrimStepperButtons();
+                        });
+                    });
+                });
             }
 
             function bindServoMinMaxStepperButtons() {
@@ -12347,6 +11893,8 @@ window.addEventListener('beforeunload', function(event) {
                 });
             }
 
+            bindServoTrimStepperButtons();
+            syncServoTrimStepperButtons();
             bindServoMinMaxStepperButtons();
             syncServoMinMaxStepperButtons();
 
@@ -12376,7 +11924,7 @@ window.addEventListener('beforeunload', function(event) {
             masterFeel: 50,
             reactionSpeed: 1.0,
             frontRearBalance: 50,
-            cornerAssist: DEFAULT_CORNER_ASSIST_ENABLED,
+            cornerAssist: true,
             cornerGain: 1.0,
             cornerResponse: 0.25,
             sampleRate: 25
@@ -12400,7 +11948,7 @@ window.addEventListener('beforeunload', function(event) {
         };
 
         const tuningStepperConfigs = {
-            rideHeight:     { min: 0,    max: 100,  step: 5,    decimals: 0, valueKey: 'rideHeightOffset' },
+            rideHeight:     { min: 0,    max: 100,  step: 1,    decimals: 0, valueKey: 'rideHeightOffset' },
             travelDeg:      { min: 10,   max: 160,  step: 5,    decimals: 0, valueKey: 'travelDeg' },
             omegaN:         { min: 0.5,  max: 15.0, step: 0.1,  decimals: 1, valueKey: 'omegaN' },
             zeta:           { min: 0.05, max: 0.95, step: 0.05, decimals: 2, valueKey: 'zeta' },
@@ -12408,241 +11956,12 @@ window.addEventListener('beforeunload', function(event) {
             deadband:       { min: 0.0,  max: 1.0,  step: 0.05, decimals: 2, valueKey: 'inputDeadband' },
             hyst:           { min: 0.0,  max: 0.5,  step: 0.05, decimals: 2, valueKey: 'inputHyst' },
             masterFeel:     { min: 0,    max: 100,  step: 1,    decimals: 0, valueKey: 'masterFeel' },
-            reactionSpeed:  { min: 0.1,  max: 1.0,  step: 0.1,  decimals: 1, valueKey: 'reactionSpeed' },
-            balance:        { min: 0,    max: 100,  step: 5,    decimals: 0, valueKey: 'frontRearBalance' },
+            reactionSpeed:  { min: 0.1,  max: 5.0,  step: 0.1,  decimals: 1, valueKey: 'reactionSpeed' },
+            balance:        { min: 0,    max: 100,  step: 1,    decimals: 0, valueKey: 'frontRearBalance' },
             cornerGain:     { min: -2.0, max: 2.0,  step: 0.1,  decimals: 1, valueKey: 'cornerGain' },
             cornerResponse: { min: 0.05, max: 1.0,  step: 0.05, decimals: 2, valueKey: 'cornerResponse' },
             sensorRate:     { min: 5,    max: 50,   step: 1,    decimals: 0, valueKey: 'sampleRate' }
         };
-
-        const cornerAssistDependentSliderKeys = new Set(['cornerGain', 'cornerResponse']);
-
-        function isCornerAssistDependentSliderDisabled(sliderKey) {
-            return cornerAssistDependentSliderKeys.has(sliderKey) && !coerceBooleanValue(tuningSliderValues.cornerAssist, DEFAULT_CORNER_ASSIST_ENABLED);
-        }
-
-        function normalizeFrontRearBalanceValue(rawValue) {
-            const numericValue = Number(rawValue);
-            if (!Number.isFinite(numericValue)) {
-                return undefined;
-            }
-
-            if (numericValue >= 0 && numericValue <= 1) {
-                return Math.round(numericValue * 100);
-            }
-
-            return Math.round(Math.max(0, Math.min(100, numericValue)));
-        }
-
-        function normalizeSuspensionModeValue(rawValue) {
-            if (rawValue === 'active') return 1;
-            if (rawValue === 'reactive') return 0;
-            const numericValue = Number(rawValue);
-            return numericValue === 1 ? 1 : 0;
-        }
-
-        function setModeSectionVisibility(element, show, options = {}) {
-            if (!element) return;
-
-            const { animate = true } = options;
-
-            element.classList.add('mode-fade-section');
-
-            if (element.__modeFadeTimer) {
-                clearTimeout(element.__modeFadeTimer);
-                element.__modeFadeTimer = null;
-            }
-
-            if (!animate) {
-                element.style.display = show ? '' : 'none';
-                element.classList.toggle('mode-fade-hidden', !show);
-                element.setAttribute('aria-hidden', show ? 'false' : 'true');
-                return;
-            }
-
-            if (show) {
-                element.style.display = '';
-                element.setAttribute('aria-hidden', 'false');
-                element.classList.add('mode-fade-hidden');
-                void element.offsetWidth;
-                requestAnimationFrame(() => {
-                    element.classList.remove('mode-fade-hidden');
-                });
-                return;
-            }
-
-            if (getComputedStyle(element).display === 'none') {
-                element.style.display = 'none';
-                element.classList.add('mode-fade-hidden');
-                element.setAttribute('aria-hidden', 'true');
-                return;
-            }
-
-            element.classList.add('mode-fade-hidden');
-            element.setAttribute('aria-hidden', 'true');
-            element.__modeFadeTimer = setTimeout(() => {
-                element.style.display = 'none';
-                element.__modeFadeTimer = null;
-            }, 250);
-        }
-
-        function syncSuspensionModeUi(rawMode, options = {}) {
-            const { animate = !isLoadingTuningConfig } = options;
-            const reactiveBtn = document.getElementById('suspensionModeReactiveBtn');
-            const activeBtn = document.getElementById('suspensionModeActiveBtn');
-            const danceBtn = document.getElementById('suspensionModeDanceBtn');
-            const reactiveControls = document.getElementById('reactiveTuningControls');
-            const activeCorneringGroup = document.getElementById('activeCorneringGroup');
-            const danceTuningControls = document.getElementById('danceTuningControls');
-            const summary = document.getElementById('suspensionModeSummary');
-
-            // Handle Dance mode
-            if (rawMode === 'dance') {
-                if (reactiveBtn) {
-                    reactiveBtn.classList.remove('btn-gold');
-                    reactiveBtn.classList.add('btn-outline-secondary');
-                }
-                if (activeBtn) {
-                    activeBtn.classList.remove('btn-gold');
-                    activeBtn.classList.add('btn-outline-secondary');
-                }
-                if (danceBtn) {
-                    danceBtn.classList.remove('btn-outline-secondary');
-                    danceBtn.classList.add('btn-gold');
-                }
-                setModeSectionVisibility(reactiveControls, false, { animate });
-                setModeSectionVisibility(activeCorneringGroup, false, { animate });
-                setModeSectionVisibility(danceTuningControls, true, { animate });
-                if (summary) {
-                    summary.textContent = 'Dance Mode: Tilt your phone to control the suspension in real time.';
-                }
-                updateDashboardSuspensionProfile();
-                syncSuspensionModeLockUi();
-                return;
-            }
-
-            // Handle normal Reactive/Active modes
-            const mode = normalizeSuspensionModeValue(rawMode);
-            tuningSliderValues.suspensionMode = mode;
-            const isActive = mode === 1;
-
-            if (reactiveBtn) {
-                reactiveBtn.classList.toggle('btn-gold', !isActive);
-                reactiveBtn.classList.toggle('btn-outline-secondary', isActive);
-            }
-            if (activeBtn) {
-                activeBtn.classList.toggle('btn-gold', isActive);
-                activeBtn.classList.toggle('btn-outline-secondary', !isActive);
-            }
-            if (danceBtn) {
-                danceBtn.classList.remove('btn-gold');
-                danceBtn.classList.add('btn-outline-secondary');
-            }
-            setModeSectionVisibility(reactiveControls, !isActive, { animate });
-            setModeSectionVisibility(activeCorneringGroup, isActive, { animate });
-            setModeSectionVisibility(danceTuningControls, false, { animate });
-            if (summary) {
-                summary.textContent = isActive
-                    ? 'Adds an anti-roll force while active mode is selected to counter body roll.'
-                    : 'Reactive profile amplifies body roll of varying intensities.';
-            }
-
-            updateDashboardSuspensionProfile();
-            syncSuspensionModeLockUi();
-        }
-
-        function syncSuspensionModeLockUi() {
-            const tuningLocked = localStorage.getItem('tuningParametersLocked') === 'true';
-            const reactiveBtn = document.getElementById('suspensionModeReactiveBtn');
-            const activeBtn = document.getElementById('suspensionModeActiveBtn');
-            const danceBtn = document.getElementById('suspensionModeDanceBtn');
-
-            [reactiveBtn, activeBtn, danceBtn].forEach((btn) => {
-                if (!btn) return;
-                btn.disabled = tuningLocked;
-                btn.setAttribute('aria-disabled', tuningLocked ? 'true' : 'false');
-            });
-        }
-
-        function syncCornerAssistUi(enabled) {
-            // Active Cornering is always enabled; suspension pause handles temporary disable behavior.
-            tuningSliderValues.cornerAssist = true;
-            syncTuningStepperButtons();
-            updateDashboardSuspensionProfile();
-        }
-
-        async function saveSuspensionMode(mode) {
-            if (localStorage.getItem('tuningParametersLocked') === 'true') {
-                toast.warning('Tuning is locked. Unlock to change Suspension Profile.');
-                syncSuspensionModeLockUi();
-                return;
-            }
-
-            // Handle Dance mode separately - it only affects UI display, not firmware mode
-            if (mode === 'dance') {
-                syncSuspensionModeUi('dance');
-                if (isBleConnected() && danceModeState.enabled === false) {
-                    try {
-                        await enableDanceMode();
-                    } catch (error) {
-                        console.error('Failed to enable Dance Mode:', error);
-                    }
-                }
-                return;
-            }
-
-            if (danceModeState.enabled) {
-                await disableDanceMode({ sendCommand: true, bleDisconnected: false });
-            }
-
-            const normalizedMode = normalizeSuspensionModeValue(mode);
-            syncSuspensionModeUi(normalizedMode);
-            if (!isLoadingTuningConfig) {
-                markPageDirty('tuning');
-            }
-            try {
-                await pushConfigPayload({ suspensionMode: normalizedMode });
-                const configRef = ensureWritableFullConfig();
-                configRef.suspensionMode = normalizedMode;
-            } catch (error) {
-                console.error('Failed to save suspension mode:', error);
-            }
-        }
-
-        function syncControlProfileUi(profile) {
-            const sampleBtn = document.getElementById('controlProfileSampleBtn');
-            const legacyBtn = document.getElementById('controlProfileLegacyBtn');
-            if (!sampleBtn || !legacyBtn) return;
-            const isSample = profile === 'sample';
-            sampleBtn.className = isSample ? 'btn btn-sm btn-gold' : 'btn btn-sm btn-outline-secondary';
-            legacyBtn.className = isSample ? 'btn btn-sm btn-outline-secondary' : 'btn btn-sm btn-gold';
-        }
-
-        window.setControlProfile = async function setControlProfile(profile) {
-            const normalized = (profile === 'legacy') ? 'legacy' : 'sample';
-            syncControlProfileUi(normalized);
-            localStorage.setItem('controlProfile', normalized);
-            if (!isBleConnected()) return;
-            try {
-                await bleManager.sendSystemCommand('control_profile', { mode: normalized });
-            } catch (err) {
-                console.error('[controlProfile] BLE send failed:', err);
-            }
-        };
-
-        async function saveCornerAssistToggle(enabled) {
-            syncCornerAssistUi(true);
-            if (!isLoadingTuningConfig) {
-                markPageDirty('tuning');
-            }
-            try {
-                await pushConfigPayload({ cornerAssist: true });
-                const configRef = ensureWritableFullConfig();
-                configRef.cornerAssist = true;
-            } catch (error) {
-                console.error('Failed to save corner assist toggle:', error);
-            }
-        }
 
         function getTuningStepperCurrentValue(sliderKey) {
             const config = tuningStepperConfigs[sliderKey];
@@ -12664,44 +11983,43 @@ window.addEventListener('beforeunload', function(event) {
                 const sliderKey = control.dataset.sliderKey;
                 const config = tuningStepperConfigs[sliderKey];
                 if (!config) return;
-                const disabledByCornerAssist = isCornerAssistDependentSliderDisabled(sliderKey);
-                control.classList.toggle('slider-stepper-control-disabled', disabledByCornerAssist);
-                control.setAttribute('aria-disabled', disabledByCornerAssist ? 'true' : 'false');
-
-                const trackElement = control.querySelector('.slider-stepper-track');
-                if (trackElement) {
-                    trackElement.querySelectorAll('input[type="range"]').forEach(input => {
-                        input.disabled = disabledByCornerAssist;
-                    });
-                    const rsContainer = trackElement.querySelector('.rs-container');
-                    if (rsContainer) {
-                        rsContainer.classList.toggle('disabled', disabledByCornerAssist);
-                    }
-                }
-
                 const current = normalizeTuningStepperValue(sliderKey, getTuningStepperCurrentValue(sliderKey));
                 control.querySelectorAll('.slider-stepper-btn').forEach(button => {
                     const direction = Number(button.dataset.direction) || 0;
                     const atMin = direction < 0 && current <= config.min;
                     const atMax = direction > 0 && current >= config.max;
-                    button.disabled = disabledByCornerAssist || tuningLocked || !!tuningSliderLocks[sliderKey] || atMin || atMax;
+                    button.disabled = tuningLocked || !!tuningSliderLocks[sliderKey] || atMin || atMax;
                 });
             });
         }
 
+        const servoTrimStepperConfigs = {
+            frontLeft: { min: -30, max: 30, step: 1 },
+            frontRight: { min: -30, max: 30, step: 1 },
+            rearLeft: { min: -30, max: 30, step: 1 },
+            rearRight: { min: -30, max: 30, step: 1 }
+        };
+
         const servoMinStepperConfigs = {
-            frontLeft: { min: 0, max: 180, step: 5 },
-            frontRight: { min: 0, max: 180, step: 5 },
-            rearLeft: { min: 0, max: 180, step: 5 },
-            rearRight: { min: 0, max: 180, step: 5 }
+            frontLeft: { min: 0, max: 178, step: 1 },
+            frontRight: { min: 0, max: 178, step: 1 },
+            rearLeft: { min: 0, max: 178, step: 1 },
+            rearRight: { min: 0, max: 178, step: 1 }
         };
 
         const servoMaxStepperConfigs = {
-            frontLeft: { min: 0, max: 180, step: 5 },
-            frontRight: { min: 0, max: 180, step: 5 },
-            rearLeft: { min: 0, max: 180, step: 5 },
-            rearRight: { min: 0, max: 180, step: 5 }
+            frontLeft: { min: 2, max: 180, step: 1 },
+            frontRight: { min: 2, max: 180, step: 1 },
+            rearLeft: { min: 2, max: 180, step: 1 },
+            rearRight: { min: 2, max: 180, step: 1 }
         };
+
+        function normalizeServoTrimStepperValue(servoName, value) {
+            const config = servoTrimStepperConfigs[servoName];
+            if (!config) return Math.round(Number(value) || 0);
+            const stepped = config.min + Math.round((Number(value) - config.min) / config.step) * config.step;
+            return Math.max(config.min, Math.min(config.max, Math.round(stepped)));
+        }
 
         function normalizeServoMinStepperValue(servoName, value) {
             const config = servoMinStepperConfigs[servoName];
@@ -12727,6 +12045,21 @@ window.addEventListener('beforeunload', function(event) {
 
             const stepped = config.min + Math.round((Number(value) - config.min) / config.step) * config.step;
             return Math.max(minAllowed, Math.min(config.max, Math.round(stepped)));
+        }
+
+        function syncServoTrimStepperButtons() {
+            document.querySelectorAll('.slider-stepper-control[data-servo-trim]').forEach(control => {
+                const servoName = control.dataset.servoTrim;
+                const config = servoTrimStepperConfigs[servoName];
+                if (!config) return;
+                const current = normalizeServoTrimStepperValue(servoName, servoSliderValues?.[servoName]?.trim);
+                control.querySelectorAll('.slider-stepper-btn').forEach(button => {
+                    const direction = Number(button.dataset.direction) || 0;
+                    const atMin = direction < 0 && current <= config.min;
+                    const atMax = direction > 0 && current >= config.max;
+                    button.disabled = !!servoTrimLocked || atMin || atMax;
+                });
+            });
         }
 
         function syncServoMinMaxStepperButtons() {
@@ -12766,6 +12099,17 @@ window.addEventListener('beforeunload', function(event) {
                 if (normalized === '0' || normalized === 'false' || normalized === 'no' || normalized === 'off' || normalized === 'disabled' || normalized === '') return false;
             }
             return Boolean(value);
+        }
+
+        // Helper to set a human-readable label based on slider position within a range
+        function updateTuningParamLabel(labelId, value, min, max, labels) {
+            const label = document.getElementById(labelId);
+            if (!label) return;
+            const range = max - min;
+            const normalizedVal = (value - min) / range;
+            let idx = Math.round(normalizedVal * (labels.length - 1));
+            idx = Math.max(0, Math.min(labels.length - 1, idx));
+            label.textContent = labels[idx];
         }
 
         function updateTuningSliders(config) {
@@ -12834,23 +12178,10 @@ window.addEventListener('beforeunload', function(event) {
                 if (labelEl) labelEl.textContent = label;
             }
 
-            if (config.suspensionMode !== undefined) {
-                syncSuspensionModeUi(config.suspensionMode);
-            }
-
-            syncControlProfileUi(localStorage.getItem('controlProfile') ?? 'sample');
-
-            if (config.cornerAssist !== undefined) {
-                syncCornerAssistUi(coerceBooleanValue(config.cornerAssist, DEFAULT_CORNER_ASSIST_ENABLED));
-            } else {
-                syncCornerAssistUi(DEFAULT_CORNER_ASSIST_ENABLED);
-            }
-
             if (config.rideHeightOffset !== undefined) {
                 tuningSliderValues.rideHeightOffset = Math.round(config.rideHeightOffset);
                 updateSliderElement('rideHeight', 'rideHeightOffset', 0, config.rideHeightOffset);
                 updateThumbnailLabel('sliderRideHeight', tuningSliderValues.rideHeightOffset, 0);
-                updateTuningParamLabel('rideHeightLabel', tuningSliderValues.rideHeightOffset, 0, 100, ['Lowest', 'Mid', 'Highest']);
             }
 
             if (config.travelDeg !== undefined || config.rangeLimit !== undefined) {
@@ -12860,7 +12191,7 @@ window.addEventListener('beforeunload', function(event) {
                 updateThumbnailLabel('sliderTravelDeg', tuningSliderValues.travelDeg, 0);
                 updateTuningParamLabel('travelDegLabel', tuningSliderValues.travelDeg, 10, 170, ['Tight', 'Balanced', 'Wide']);
             }
-            
+
             if (config.omegaN !== undefined) {
                 tuningSliderValues.omegaN = config.omegaN;
                 updateSliderElement('omegaN', 'omegaN', 0.5, config.omegaN);
@@ -12898,15 +12229,11 @@ window.addEventListener('beforeunload', function(event) {
             }
             
             if (config.frontRearBalance !== undefined) {
-                const balancePercent = normalizeFrontRearBalanceValue(config.frontRearBalance);
-                if (balancePercent !== undefined) {
-                    tuningSliderValues.frontRearBalance = balancePercent;
-                    updateSliderElement('balance', 'frontRearBalance', 0, balancePercent);
-                    updateThumbnailLabel('sliderBalance', tuningSliderValues.frontRearBalance, 0);
-                    updateTuningParamLabel('balanceLabel', tuningSliderValues.frontRearBalance, 0, 100, ['Rear', 'Balanced', 'Front']);
-                }
+                tuningSliderValues.frontRearBalance = Math.round(config.frontRearBalance);
+                updateSliderElement('balance', 'frontRearBalance', 0, config.frontRearBalance);
+                updateThumbnailLabel('sliderBalance', tuningSliderValues.frontRearBalance, 0);
             }
-            
+
             if (config.cornerGain !== undefined) {
                 tuningSliderValues.cornerGain = Number(config.cornerGain);
                 updateSliderElement('cornerGain', 'cornerGain', -2.0, tuningSliderValues.cornerGain);
@@ -12925,7 +12252,6 @@ window.addEventListener('beforeunload', function(event) {
                 tuningSliderValues.sampleRate = Math.round(config.sampleRate);
                 updateSliderElement('sensorRate', 'sampleRate', 5, config.sampleRate);
                 updateThumbnailLabel('sliderSensorRate', tuningSliderValues.sampleRate, 0);
-                updateTuningParamLabel('sensorRateLabel', tuningSliderValues.sampleRate, 5, 50, ['Low', 'Balanced', 'High']);
             }
             
             syncTuningStepperButtons();
@@ -12952,20 +12278,6 @@ window.addEventListener('beforeunload', function(event) {
                 rearRight: config.servos.rearRight
             };
 
-            const servoNamespaceConfigs = {
-                frontLeft: config.srv_fl,
-                frontRight: config.srv_fr,
-                rearLeft: config.srv_rl,
-                rearRight: config.srv_rr
-            };
-
-            const usToDeg = (usValue) => {
-                const numeric = Number(usValue);
-                if (!Number.isFinite(numeric)) return null;
-                const clampedUs = Math.max(1000, Math.min(2000, Math.round(numeric)));
-                return Math.round(((clampedUs - 1000) / 1000) * 180);
-            };
-
             console.log('Servo configs:', servoConfigs);
 
             for (const [servoName, servoConfig] of Object.entries(servoConfigs)) {
@@ -12976,20 +12288,26 @@ window.addEventListener('beforeunload', function(event) {
 
                 console.log(`Processing ${servoName}:`, servoConfig);
 
-                // Trim is already hydrating correctly from legacy payload.
-                // Min/Max should come from namespaced servo fields (microseconds) when available.
-                const nsServoConfig = servoNamespaceConfigs[servoName] || null;
-                const namespacedMin = nsServoConfig ? usToDeg(nsServoConfig.min) : null;
-                const namespacedMax = nsServoConfig ? usToDeg(nsServoConfig.max) : null;
-                const minValue = namespacedMin !== null
-                    ? namespacedMin
-                    : Math.round(servoConfig.min !== undefined ? servoConfig.min : 10);
-                const maxValue = namespacedMax !== null
-                    ? namespacedMax
-                    : Math.round(servoConfig.max !== undefined ? servoConfig.max : 170);
+                // Update stored values for this servo with strict min<max normalization.
+                const minConfig = servoMinStepperConfigs[servoName] || { min: 0, max: 178 };
+                const maxConfig = servoMaxStepperConfigs[servoName] || { min: 2, max: 180 };
+                let minValue = Math.round(servoConfig.min !== undefined ? servoConfig.min : 10);
+                let maxValue = Math.round(servoConfig.max !== undefined ? servoConfig.max : 170);
+
+                minValue = Math.max(minConfig.min, Math.min(minConfig.max, minValue));
+                maxValue = Math.max(maxConfig.min, Math.min(maxConfig.max, maxValue));
+
+                if (minValue >= maxValue) {
+                    if (maxValue < maxConfig.max) {
+                        maxValue = minValue + 1;
+                    } else {
+                        minValue = Math.max(minConfig.min, maxValue - 1);
+                    }
+                }
 
                 servoSliderValues[servoName].min = minValue;
                 servoSliderValues[servoName].max = maxValue;
+                servoSliderValues[servoName].trim = servoConfig.trim !== undefined ? servoConfig.trim : 0;
 
                 const sliderData = servoSliderInstances[servoName];
                 if (!sliderData) {
@@ -13016,7 +12334,6 @@ window.addEventListener('beforeunload', function(event) {
                         invertToggle.checked = isReversed;
                         invertToggle.setAttribute('aria-checked', isReversed ? 'true' : 'false');
                         servoSliderValues[servoName].reversed = isReversed;
-                        syncServoDirectionButtons(servoName);
                     }
                 }
 
@@ -13042,12 +12359,49 @@ window.addEventListener('beforeunload', function(event) {
                     }
                 }
 
+                // Update trim slider
+                if (sliderData.trimInstance) {
+                    const trimValue = servoConfig.trim !== undefined ? servoConfig.trim : 0;
+                    console.log(`Setting ${servoName} trim to ${trimValue}`);
+                    sliderData.trimInstance.value([-30, trimValue]);
+                    sliderData.lastTrimValue = Math.round(trimValue);
+                    if (sliderData.trimElement) {
+                        const trimThumb = sliderData.trimElement.querySelector('.range-slider__thumb[data-upper]')
+                            || sliderData.trimElement.querySelector('.range-slider__thumb');
+                        if (trimThumb) trimThumb.textContent = Math.round(trimValue);
+                    }
+                }
             }
 
+            syncServoTrimStepperButtons();
             syncServoMinMaxStepperButtons();
             
             // Clear flag after updating all sliders
             isLoadingTuningConfig = false;
+        }
+
+        function syncTuningParametersLockUI() {
+            const isLocked = localStorage.getItem('tuningParametersLocked') === 'true';
+            const card = document.getElementById('tuningParametersCard');
+            const body = document.getElementById('tuningParametersCardBody') || card?.querySelector('.card-body');
+            const lockIcon = document.getElementById('tuningLockIcon');
+
+            if (card) {
+                card.classList.toggle('slider-locked', isLocked);
+            }
+
+            syncSharedCardLockUI({
+                card,
+                body,
+                lockIcon,
+                isLocked,
+                lockedTitle: 'Unlock all sliders',
+                unlockedTitle: 'Lock all sliders to prevent accidental changes'
+            });
+
+            Object.keys(tuningSliderLocks).forEach(key => {
+                tuningSliderLocks[key] = isLocked;
+            });
         }
 
         function toggleTuningLock(iconElement) {
@@ -13061,34 +12415,10 @@ window.addEventListener('beforeunload', function(event) {
             
             // Save to localStorage
             localStorage.setItem('tuningParametersLocked', newState.toString());
-            
-            // Find the card container
-            const card = iconElement.closest('.card');
-            
-            if (newState) {
-                // Lock all sliders
-                card.classList.add('slider-locked');
-                iconElement.textContent = 'lock';
-                iconElement.style.color = 'var(--lime-green)'; // Lime green
-                
-                // Set all individual slider locks to true
-                Object.keys(tuningSliderLocks).forEach(key => {
-                    tuningSliderLocks[key] = true;
-                });
-            } else {
-                // Unlock all sliders
-                card.classList.remove('slider-locked');
-                iconElement.textContent = 'lock_open_right';
-                iconElement.style.color = 'var(--high-impact-color)'; // Yellow
-                
-                // Set all individual slider locks to false
-                Object.keys(tuningSliderLocks).forEach(key => {
-                    tuningSliderLocks[key] = false;
-                });
-            }
+
+            syncTuningParametersLockUI();
 
             syncTuningStepperButtons();
-            syncSuspensionModeLockUi();
         }
         
         function toggleFormulasCard() {
@@ -13203,6 +12533,11 @@ window.addEventListener('beforeunload', function(event) {
             chevron.classList.add('card-collapse-chevron');
             chevron.classList.toggle('is-collapsed', isCollapsed);
 
+            // Keep the chassis Save Settings button hidden when Chassis Setup is collapsed.
+            if (cardId === 'servoSettingsCard') {
+                const saveBtn = document.getElementById('system-save-btn');
+                if (saveBtn) saveBtn.style.display = isCollapsed ? 'none' : '';
+            }
         }
 
         function toggleCardCollapse(cardId, chevronId, storageKey) {
@@ -13213,32 +12548,24 @@ window.addEventListener('beforeunload', function(event) {
 
         function syncRcdccConfigurationLockUI() {
             const card = document.getElementById('rcdccConfigurationCard');
+            const body = document.getElementById('rcdccConfigurationCardBody') || card?.querySelector('.card-body');
             const lockIcon = document.getElementById('rcdccConfigurationLockIcon');
             const orientationSelect = document.getElementById('mpuOrientation');
-            const servoReverseToggleIds = ['servoFLInvert', 'servoFRInvert', 'servoRLInvert', 'servoRRInvert'];
 
             if (card) {
                 card.classList.toggle('slider-locked', rcdccConfigurationLocked);
             }
-            if (lockIcon) {
-                lockIcon.textContent = rcdccConfigurationLocked ? 'lock' : 'lock_open_right';
-                lockIcon.style.color = rcdccConfigurationLocked ? 'var(--lime-green)' : 'var(--high-impact-color)';
-                lockIcon.title = rcdccConfigurationLocked
-                    ? 'Unlock hardware configuration controls'
-                    : 'Lock hardware configuration controls';
-            }
+            syncSharedCardLockUI({
+                card,
+                body,
+                lockIcon,
+                isLocked: rcdccConfigurationLocked,
+                lockedTitle: 'Unlock hardware configuration controls',
+                unlockedTitle: 'Lock hardware configuration controls'
+            });
             if (orientationSelect) {
                 orientationSelect.disabled = rcdccConfigurationLocked;
             }
-
-            servoReverseToggleIds.forEach((id) => {
-                const toggle = document.getElementById(id);
-                if (!toggle) return;
-                toggle.disabled = rcdccConfigurationLocked;
-                toggle.setAttribute('aria-disabled', rcdccConfigurationLocked ? 'true' : 'false');
-            });
-
-            ['frontLeft', 'frontRight', 'rearLeft', 'rearRight'].forEach(syncServoDirectionButtons);
         }
 
         function toggleRcdccConfigurationLock() {
@@ -13263,18 +12590,32 @@ window.addEventListener('beforeunload', function(event) {
             
             // Find the card container
             const card = iconElement.closest('.card');
-            
-            if (servoRangeLocked) {
-                // Lock the sliders
-                card.classList.add('slider-locked');
-                iconElement.textContent = 'lock';
-                iconElement.style.color = 'var(--lime-green)'; // Lime green
-            } else {
-                // Unlock the sliders
-                card.classList.remove('slider-locked');
-                iconElement.textContent = 'lock_open_right';
-                iconElement.style.color = 'var(--high-impact-color)'; // Yellow
+
+            if (card) {
+                card.classList.toggle('slider-locked', servoRangeLocked);
             }
+            syncSharedCardLockUI({
+                card,
+                body: card?.querySelector('.card-body') || null,
+                lockIcon: iconElement,
+                isLocked: servoRangeLocked,
+                lockedTitle: 'Unlock slider controls',
+                unlockedTitle: 'Lock slider controls'
+            });
+        }
+        
+        function toggleServoTrimLock(iconElement) {
+            // Play click sound
+            const clickSound = new Audio('toasty/dist/sounds/info/1.mp3');
+            clickSound.play().catch(e => console.log('Sound play failed:', e));
+            
+            // Toggle the lock state
+            servoTrimLocked = !servoTrimLocked;
+            
+            // Save to localStorage
+            localStorage.setItem('servoTrimLocked', servoTrimLocked.toString());
+            
+            syncServoSettingsLockUI(iconElement);
         }
         
         function toggleServoRotationLock(iconElement) {
@@ -13294,23 +12635,29 @@ window.addEventListener('beforeunload', function(event) {
         function syncServoSettingsLockUI(iconElement = null) {
             const card = document.getElementById('servoSettingsCard');
             const lockIcon = iconElement || document.getElementById('servoSettingsLockIcon');
+            const body = document.getElementById('servoSettingsCardBody') || card?.querySelector('.card-body');
             const autoCalibrateBtn = document.getElementById('servoAutoCalibrateBtn');
-            const allLocked = servoRotationLocked;
+            const allLocked = servoTrimLocked && servoRotationLocked;
             if (card) {
+                card.classList.toggle('trim-locked', servoTrimLocked);
                 card.classList.toggle('rotation-locked', servoRotationLocked);
             }
+            syncSharedCardLockUI({
+                card,
+                body,
+                lockIcon,
+                isLocked: allLocked,
+                lockedTitle: 'Unlock trim and direction controls',
+                unlockedTitle: 'Lock trim and direction controls'
+            });
             if (autoCalibrateBtn) {
                 autoCalibrateBtn.disabled = allLocked;
                 autoCalibrateBtn.setAttribute('aria-disabled', allLocked ? 'true' : 'false');
                 autoCalibrateBtn.title = allLocked
-                    ? 'Unlock Rotation to run Auto Calibrate'
+                    ? 'Unlock Trim / Rotation to run Auto Calibrate'
                     : 'Run Auto Calibrate';
             }
-            if (lockIcon) {
-                lockIcon.textContent = allLocked ? 'lock' : 'lock_open_right';
-                lockIcon.style.color = allLocked ? 'var(--lime-green)' : 'var(--high-impact-color)';
-                lockIcon.title = allLocked ? 'Unlock direction controls' : 'Lock direction controls';
-            }
+            syncServoTrimStepperButtons();
         }
 
         function toggleServoSettingsLock(iconElement) {
@@ -13318,8 +12665,10 @@ window.addEventListener('beforeunload', function(event) {
             const clickSound = new Audio('toasty/dist/sounds/info/1.mp3');
             clickSound.play().catch(e => console.log('Sound play failed:', e));
 
-            const nextState = !servoRotationLocked;
+            const nextState = !(servoTrimLocked && servoRotationLocked);
+            servoTrimLocked = nextState;
             servoRotationLocked = nextState;
+            localStorage.setItem('servoTrimLocked', nextState.toString());
             localStorage.setItem('servoRotationLocked', nextState.toString());
             syncServoSettingsLockUI(iconElement);
         }
@@ -13409,6 +12758,18 @@ window.addEventListener('beforeunload', function(event) {
                 if (sampleRateLabel) sampleRateLabel.textContent = getSampleRateLabel(config.sampleRate);
             }
             
+            // Set initial Control Profile button styling and Sensor Refresh Rate visibility
+            setTimeout(() => {
+                const savedProfile = localStorage.getItem('controlProfile') || 'sample';
+                syncControlProfileUi(savedProfile);
+            }, 100);
+
+            // Set initial Suspension Profile button styling and panel visibility
+            setTimeout(() => {
+                const savedMode = localStorage.getItem('suspensionMode') || 'reactive';
+                syncSuspensionModeUi(savedMode);
+            }, 100);
+            
             // Load LED color configuration
             const ledSelect = document.getElementById('ledColorSelect');
             const ledPreview = document.getElementById('ledPreview');
@@ -13496,7 +12857,6 @@ window.addEventListener('beforeunload', function(event) {
             const canUseKv = !!(bleManager && typeof bleManager.writeValue === 'function' && bleManager.supportsKvUpdates);
             if (canUseKv) {
                 bleManager.writeValue(window.RCDCC_KEYS.IMU_ORIENT, parseInt(value))
-                    .then(() => scheduleHardwareAutoSave())
                     .catch(e => {
                         console.error('KV write IMU_ORIENT failed:', e);
                         toast.error('Failed to update orientation');
@@ -13982,6 +13342,129 @@ window.addEventListener('beforeunload', function(event) {
             if (ipInput && ipInput.value === '192.168.4.1') {
                 ipInput.value = '';
                 ipInput.placeholder = 'e.g., 192.168.1.100';
+            }
+        }
+
+        // ==================== Control Profile (Modern/Legacy) ====================
+
+        // Function to toggle visibility of Sensor Refresh Rate based on Control Profile
+        function toggleSensorRefreshRateVisibility(profile) {
+            const sensorRefreshRateSection = document.getElementById('sensorRefreshRateSection');
+            if (sensorRefreshRateSection) {
+                if (profile === 'sample') {
+                    // Hide Sensor Refresh Rate for Modern profile
+                    sensorRefreshRateSection.style.display = 'none';
+                } else {
+                    // Show Sensor Refresh Rate for Legacy profile
+                    sensorRefreshRateSection.style.display = 'block';
+                }
+            }
+        }
+
+        // Function to sync Control Profile UI and toggle Sensor Refresh Rate visibility
+        function syncControlProfileUi(profile) {
+            const sampleBtn = document.getElementById('controlProfileSampleBtn');
+            const legacyBtn = document.getElementById('controlProfileLegacyBtn');
+            if (!sampleBtn || !legacyBtn) return;
+            const isSample = profile === 'sample';
+            // Set gold styling for active button, white outline for inactive button
+            sampleBtn.className = isSample ? 'btn btn-sm btn-gold' : 'btn btn-sm btn-outline-secondary';
+            legacyBtn.className = isSample ? 'btn btn-sm btn-outline-secondary' : 'btn btn-sm btn-gold';
+
+            // Toggle Sensor Refresh Rate visibility
+            toggleSensorRefreshRateVisibility(profile);
+        }
+
+        // Function to set Control Profile
+        window.setControlProfile = async function setControlProfile(profile) {
+            const normalized = (profile === 'legacy') ? 'legacy' : 'sample';
+            syncControlProfileUi(normalized);
+            localStorage.setItem('controlProfile', normalized);
+            if (!isBleConnected()) return;
+            try {
+                await bleManager.sendSystemCommand('control_profile', { mode: normalized });
+            } catch (err) {
+                console.error('[controlProfile] BLE send failed:', err);
+            }
+        }
+
+        // ==================== Suspension Profile (Reactive/Active/Dance) ====================
+
+        function updateSuspensionModeSummary(mode) {
+            const summaryEl = document.getElementById('suspensionModeSummary');
+            if (!summaryEl) return;
+            const summaries = {
+                reactive: 'Reactive profile amplifies body role based on the Auto Mode/Custom configuration.',
+                active: 'Active profile adds smooth anti-roll assist while cornering.',
+                dance: 'Dance mode lets you control the suspension by tilting your phone.'
+            };
+            summaryEl.textContent = summaries[mode] || summaries.reactive;
+        }
+
+        function syncSuspensionModeUi(mode) {
+            const reactiveBtn = document.getElementById('suspensionModeReactiveBtn');
+            const activeBtn   = document.getElementById('suspensionModeActiveBtn');
+            const danceBtn    = document.getElementById('suspensionModeDanceBtn');
+            if (!reactiveBtn || !activeBtn || !danceBtn) return;
+
+            // Toggle tab-style active class and ARIA state
+            const setTabState = (btn, isActive) => {
+                btn.classList.toggle('active', isActive);
+                btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+            };
+            setTabState(reactiveBtn, mode === 'reactive');
+            setTabState(activeBtn,   mode === 'active');
+            setTabState(danceBtn,    mode === 'dance');
+
+            const reactiveControls = document.getElementById('reactiveTuningControls');
+            const activeGroup      = document.getElementById('activeCorneringGroup');
+            const danceControls    = document.getElementById('danceTuningControls');
+
+            if (reactiveControls) reactiveControls.style.display = (mode === 'reactive') ? '' : 'none';
+            if (activeGroup)      activeGroup.style.display      = (mode === 'active')   ? '' : 'none';
+            if (danceControls)    danceControls.style.display    = (mode === 'dance')    ? '' : 'none';
+
+            updateSuspensionModeSummary(mode);
+        }
+
+        window.saveSuspensionMode = async function saveSuspensionMode(mode) {
+            const normalized = (mode === 'active' || mode === 'dance') ? mode : 'reactive';
+            const previousMode = localStorage.getItem('suspensionMode') || 'reactive';
+
+            syncSuspensionModeUi(normalized);
+            localStorage.setItem('suspensionMode', normalized);
+
+            // Leaving dance mode shuts down tilt sampling + phone panel
+            if (previousMode === 'dance' && normalized !== 'dance' && typeof disableDanceMode === 'function') {
+                disableDanceMode({ sendCommand: true }).catch(err => {
+                    console.warn('Dance Mode disable failed:', err?.message || err);
+                });
+            }
+
+            // Entering dance mode enables phone tilt controls (LED flash comes from dance_mode cmd)
+            if (normalized === 'dance') {
+                if (typeof enableDanceMode === 'function') {
+                    try {
+                        await enableDanceMode();
+                    } catch (err) {
+                        console.error('Failed to enable Dance Mode:', err);
+                    }
+                }
+                return;
+            }
+
+            if (!isBleConnected()) return;
+
+            const modeValue = normalized === 'active' ? 1 : 0;
+            const canUseKv = !!(bleManager && typeof bleManager.writeValue === 'function' && bleManager.supportsKvUpdates);
+            try {
+                if (canUseKv) {
+                    await bleManager.writeValue(window.RCDCC_KEYS.SUSPENSION_MODE, modeValue);
+                } else {
+                    await pushConfigPayload({ suspensionMode: modeValue });
+                }
+            } catch (err) {
+                console.error('[suspensionMode] BLE send failed:', err);
             }
         }
 

@@ -1452,6 +1452,50 @@
             margin-right: 0.5rem;
         }
 
+        /* Suspension Profile tabs (Reactive / Active / Dance) */
+        .suspension-profile-tabs {
+            display: flex;
+            gap: 4px;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            margin-top: 0.5rem;
+        }
+
+        .suspension-profile-tab {
+            flex: 1;
+            padding: 0.75rem 1.25rem;
+            background: transparent;
+            border: none;
+            border-radius: 0.5rem 0.5rem 0 0;
+            border-bottom: 3px solid transparent;
+            cursor: pointer;
+            font-size: 0.875rem;
+            font-weight: 500;
+            color: var(--text-muted);
+            transition: all 0.2s ease;
+            white-space: nowrap;
+            text-align: center;
+        }
+
+        .suspension-profile-tab:hover {
+            color: var(--high-impact-color);
+            background-color: #000;
+        }
+
+        .suspension-profile-tab.active {
+            color: var(--high-impact-color);
+            background-color: #000;
+            border-bottom-color: var(--high-impact-color);
+        }
+
+        /* Content area below the suspension profile tabs */
+        .suspension-profile-content {
+            /* background: #000; */
+            border-radius: 0 0.5rem 0.5rem 0.5rem;
+            padding: 0.75rem 0.5rem 0.5rem;
+            margin-top: -1px; /* overlap with tab bottom border */
+        }
+
         .tab-label-short {
             display: none;
         }
@@ -3763,6 +3807,11 @@
         width: 100%;
         color: #FFF;
         font-weight: 600;
+    }
+
+    /* Warning toasts (yellow bg) need dark text for readability */
+    .toast-box.bg-warning .in .text {
+        color: #000;
     }
 
     .toast-box.toast-top.show {

@@ -7,7 +7,7 @@
     <title>R/C Dynamic Chassis Control </title>
     
     <!-- PWA Manifest -->
-    <link rel="manifest" href="site.webmanifest?v=1.1.1004">
+    <link rel="manifest" href="site.webmanifest?v=1.1.1027">
     <meta name="theme-color" content="#2563eb">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -20,18 +20,18 @@
     <meta http-equiv="Permissions-Policy" content="geolocation=(self)">
     
     <!-- Bootstrap 5.3.2 Local -->
-    <link href="css/bootstrap.min.css?v=1.1.1004" rel="stylesheet">
+    <link href="css/bootstrap.min.css?v=1.1.1027" rel="stylesheet">
     
     <!-- Google Fonts Local (Space Grotesk) -->
-    <link href="css/fonts.css?v=1.1.1004" rel="stylesheet">
+    <link href="css/fonts.css?v=1.1.1027" rel="stylesheet">
     
     <!-- Font Awesome 6.4.0 Local -->
     <!-- <link rel="stylesheet" href="css/all.min.css"> -->
     
     <!-- Range Slider CSS -->
-    <link rel="stylesheet" href="lib/range-slider/style.css?v=1.1.1004">
+    <link rel="stylesheet" href="lib/range-slider/style.css?v=1.1.1027">
     
-        <link rel="stylesheet" href="css/app.css?v=1.1.1004">
+        <link rel="stylesheet" href="css/app.css?v=1.1.1027">
 
     <meta name="color-scheme" content="dark">
     <style>
@@ -685,11 +685,11 @@
                                 <div class="d-flex justify-content-between align-items-center mb-2">
                                     <h6 class="mb-0" title="Sample: fixed 100 Hz RTOS control loop (best feel). Legacy: rate follows configured sample rate."><span class="material-symbols-outlined icon-danger">memory</span> Control Profile</h6>
                                     <div class="d-flex gap-2">
-                                        <button type="button" class="btn btn-sm btn-primary" id="controlProfileSampleBtn" onclick="setControlProfile('sample')">Sample</button>
-                                        <button type="button" class="btn btn-sm btn-secondary" id="controlProfileLegacyBtn" onclick="setControlProfile('legacy')">Legacy</button>
+                                        <button type="button" class="btn btn-sm btn-gold" id="controlProfileSampleBtn" onclick="setControlProfile('sample')">Modern</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="controlProfileLegacyBtn" onclick="setControlProfile('legacy')">Legacy</button>
                                     </div>
                                 </div>
-                                <div class="small text-muted">Sample runs suspension at a fixed 100 Hz on a dedicated core (recommended). Legacy follows the configured sample rate.</div>
+                                <div class="small text-muted">Modern runs suspension at a fixed 100 Hz on a dedicated core (recommended). Legacy follows the configured sample rate.</div>
                             </div>
 
                             <!-- Suspension Profile (Reactive/Active toggle) -->
@@ -705,31 +705,32 @@
                                     </div>
                                 </div> -->
                                 
-                                <!-- reactive / active buttons -->
-                                <div class="d-flex gap-2 mt-2">
-                                    <button type="button" class="btn btn-sm btn-gold" id="suspensionModeReactiveBtn" 
-                                            style="flex:1;"
-                                            onclick="saveSuspensionMode('reactive')">
+                                <!-- reactive / active / dance tabs -->
+                                <div class="suspension-profile-tabs" role="tablist" aria-label="Suspension profile selection">
+                                    <button type="button" class="suspension-profile-tab active" id="suspensionModeReactiveBtn"
+                                            onclick="saveSuspensionMode('reactive')"
+                                            role="tab" aria-selected="true">
                                         Reactive
                                     </button>
-                                    <button type="button" class="btn btn-sm btn-outline-secondary" id="suspensionModeActiveBtn" 
-                                            style="flex:1;"
-                                            onclick="saveSuspensionMode('active')">
+                                    <button type="button" class="suspension-profile-tab" id="suspensionModeActiveBtn"
+                                            onclick="saveSuspensionMode('active')"
+                                            role="tab" aria-selected="false">
                                         Active
                                     </button>
-                                    <button type="button" class="btn btn-sm btn-outline-secondary" id="suspensionModeDanceBtn" 
-                                            style="flex:1;"
-                                            onclick="saveSuspensionMode('dance')">
+                                    <button type="button" class="suspension-profile-tab" id="suspensionModeDanceBtn"
+                                            onclick="saveSuspensionMode('dance')"
+                                            role="tab" aria-selected="false">
                                         Dance
                                     </button>
                                 </div>
-                                <!-- end reactive / active buttons -->
+                                <!-- end reactive / active / dance tabs -->
 
+                                <div class="small text-muted mt-2 mb-2" id="suspensionModeSummary">Reactive profile amplifies body role based on the Auto Mode/Custom configuration.</div>
 
-                                <div class="small text-muted mt-2" id="suspensionModeSummary">Reactive profile amplifies body role based on the Auto Mode/Custom configuration.</div>
-                            </div>
+                                <!-- Tab pane content area -->
+                                <div class="suspension-profile-content">
 
-                            <div id="reactiveTuningControls">
+                                <div id="reactiveTuningControls">
                                 <!-- Tuning Mode -->
                                 <div class="tuning-slider-group">
                                     <div class="d-flex justify-content-between align-items-center mb-2">
@@ -903,12 +904,12 @@
                                 <div class="mt-3">
                                     <div class="small text-muted mt-2">Axis Inversion</div>
                                     <div class="form-check form-switch mb-2">
-                                        <input class="form-check-input" type="checkbox" id="danceInvertFrontBack">
-                                        <label class="small text-muted mt-2" for="danceInvertFrontBack">Invert front/back movement</label>
+                                        <input class="form-check-input" type="checkbox" id="danceInvertPitch">
+                                        <label class="small text-muted mt-2" for="danceInvertPitch">Invert front/back axis</label>
                                     </div>
                                     <div class="form-check form-switch">
-                                        <input class="form-check-input" type="checkbox" id="danceInvertSideToSide">
-                                        <label class="small text-muted mt-2" for="danceInvertSideToSide">Invert side-to-side movement</label>
+                                        <input class="form-check-input" type="checkbox" id="danceInvertRoll">
+                                        <label class="small text-muted mt-2" for="danceInvertRoll">Invert left/right axis</label>
                                     </div>
                                 </div>
                                 <div class="mt-3">
@@ -968,8 +969,8 @@
                                 </div>
                             </div>
 
-
-                            </div>
+                                </div><!-- end .suspension-profile-content -->
+                            </div><!-- end .tuning-slider-group (Suspension Profile) -->
 
                         </div>
                     </div>
@@ -1040,7 +1041,7 @@
                                     </div>
 
                                     <!-- Sensor Refresh Rate -->
-                                    <div class="tuning-slider-group mt-3">
+                                    <div class="tuning-slider-group mt-3" id="sensorRefreshRateSection">
                                         <div class="d-flex justify-content-between align-items-center">
                                             <h6 class="mb-0 tuning-compact-title" style="font-size: 0.75rem !important;">Sensor Refresh Rate</h6>
                                             <div style="font-size: 0.75rem; color: var(--text-muted);" id="sensorRateLabel">Balanced</div>
@@ -1999,16 +2000,16 @@
   
 
     <!-- Bootstrap JS -->
-    <script src="js/bootstrap.bundle.min.js?v=1.1.1004"></script>
+    <script src="js/bootstrap.bundle.min.js?v=1.1.1027"></script>
     
     <!-- Range Slider JS -->
-    <script src="lib/range-slider/rangeslider.umd.min.js?v=1.1.1004"></script>
+    <script src="lib/range-slider/rangeslider.umd.min.js?v=1.1.1027"></script>
     
-    <script src="js/console.js?v=1.1.1004"></script>
-    <script src="js/bluetooth.js?v=1.1.1004"></script>
+    <script src="js/console.js?v=1.1.1027"></script>
+    <script src="js/bluetooth.js?v=1.1.1027"></script>
     <!-- bluetooth.js above is the Capacitor-native version of the original Web Bluetooth implementation -->
-    <script src="js/garage.js?v=1.1.1004"></script>
+    <script src="js/garage.js?v=1.1.1027"></script>
     
-    <script src="js/app.js?v=1.1.1004"></script>
+    <script src="js/app.js?v=1.1.1027"></script>
 </body>
 </html>
