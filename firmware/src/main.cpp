@@ -1,3 +1,9 @@
+// ESP32 wiring reference (GPIO numbers):
+// Suspension servo signals: FL=25, FR=26, RL=17, RR=18.
+// MPU6050: SDA=21, SCL=22 (I2C; VCC=3.3V, GND=GND).
+// Configured auxiliary servo pins by slot 0-9: 17, 18, 19, 23, 25, 26, 5, 27, 32, 33.
+// Auxiliary PWM initialization is disabled due to pin conflicts (see setup()).
+
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <Wire.h>

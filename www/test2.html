@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LED Matrix Image Representation</title>
+    <style>
+        body {
+            background-color: #111;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            font-family: sans-serif;
+        }
+
+        /* The physical panel background */
+        .led-matrix {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            grid-template-rows: repeat(8, 1fr);
+            gap: 6px;
+            padding: 15px;
+            background-color: #222;
+            border-radius: 10px;
+            box-shadow: inset 0 0 10px #000, 0 10px 25px rgba(0,0,0,0.5);
+        }
+
+        /* Default state of an unlit LED bulb */
+        .led {
+            width: 20px;
+            height: 20px;
+            background-color: #333;
+            border-radius: 50%;
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.4);
+            transition: all 0.2s ease;
+        }
+
+        /* Active/Lit LED state with hardware neon glow */
+        .led.on {
+            background-color: #ff1744;
+            box-shadow: 0 0 8px #ff1744, 0 0 15px #ff1744, inset 0 1px 2px #fff;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 8x8 Matrix Panel -->
+    <div class="led-matrix">
+        <!-- Row 1 -->
+        <div class="led"></div><div class="led on"></div><div class="led on"></div><div class="led"></div><div class="led"></div><div class="led on"></div><div class="led on"></div><div class="led"></div>
+        
+        <!-- Row 2 -->
+        <div class="led on"></div><div class="led on"></div><div class="led on"></div><div class="led on"></div><div class="led on"></div><div class="led on"></div><div class="led on"></div><div class="led on"></div>
+        
+        <!-- Row 3 -->
+        <div class="led on"></div><div class="led on"></div><div class="led on"></div><div class="led on"></div><div class="led on"></div><div class="led on"></div><div class="led on"></div><div class="led on"></div>
+        
+        <!-- Row 4 -->
+        <div class="led"></div><div class="led on"></div><div class="led on"></div><div class="led on"></div><div class="led on"></div><div class="led on"></div><div class="led on"></div><div class="led"></div>
+        
+        <!-- Row 5 -->
+        <div class="led"></div><div class="led"></div><div class="led on"></div><div class="led on"></div><div class="led on"></div><div class="led on"></div><div class="led"></div><div class="led"></div>
+        
+        <!-- Row 6 -->
+        <div class="led"></div><div class="led"></div><div class="led font"></div><div class="led on"></div><div class="led on"></div><div class="led"></div><div class="led"></div><div class="led"></div>
+        
+        <!-- Row 7 -->
+        <div class="led"></div><div class="led"></div><div class="led"></div><div class="led"></div><div class="led"></div><div class="led"></div><div class="led"></div><div class="led"></div>
+        
+        <!-- Row 8 -->
+        <div class="led"></div><div class="led"></div><div class="led"></div><div class="led"></div><div class="led"></div><div class="led"></div><div class="led"></div><div class="led"></div>
+    </div>
+
+</body>
+</html>

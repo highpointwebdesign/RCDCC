@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>RCDCC — Lights Lab</title>
+
+    <link href="css/bootstrap.min.css" rel="stylesheet">
+    <link href="css/fonts.css" rel="stylesheet">
+
+    <style>
+        :root {
+            --high-impact-color: #f9c21b;
+            --panel-bg: #111111;
+            --panel-border: #232323;
+        }
+
+        body {
+            background: #000;
+            color: #e5e7eb;
+            font-family: 'Space Grotesk', system-ui, sans-serif;
+        }
+
+        .lab-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 14px 16px 0;
+        }
+
+        .lab-header h1 {
+            font-size: 1.15rem;
+            margin: 0;
+            color: var(--high-impact-color);
+            letter-spacing: 0.02em;
+        }
+
+        .badge-test {
+            border: 1px solid var(--high-impact-color);
+            color: var(--high-impact-color);
+            border-radius: 999px;
+            padding: 2px 10px;
+            font-size: 0.7rem;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+        }
+
+        /* ---- Tabs ---- */
+        .lab-tabs {
+            display: flex;
+            gap: 4px;
+            padding: 12px 12px 0;
+            border-bottom: 2px solid var(--high-impact-color);
+            overflow-x: auto;
+        }
+
+        .lab-tab {
+            background: transparent;
+            border: none;
+            color: #9ca3af;
+            padding: 8px 16px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            border-bottom: 3px solid transparent;
+            white-space: nowrap;
+        }
+
+        .lab-tab.active {
+            color: var(--high-impact-color);
+            border-bottom-color: var(--high-impact-color);
+        }
+
+        .tab-pane { display: none; }
+        .tab-pane.active { display: block; }
+
+        .lab-card {
+            background: var(--panel-bg);
+            border: 1px solid var(--panel-border);
+            border-radius: 14px;
+            margin: 14px;
+            padding: 16px;
+        }
+
+        .lab-card h2 {
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--high-impact-color);
+            margin-bottom: 12px;
+        }
+
+        /* ---- LED strip ---- */
+        .strip {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            justify-content: center;
+            padding: 12px 6px;
+            background: #0b0b0b;
+            border-radius: 10px;
+        }
+
+        .pixel {
+            width: 34px;
+            height: 34px;
+            border-radius: 8px;
+            background: #1e1e1e;
+            border: 1px solid #333;
+            color: #9ca3af;
+            font-size: 0.62rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-end;
+            padding-bottom: 2px;
+            cursor: pointer;
+            user-select: none;
+            transition: transform 0.1s ease, border-color 0.1s ease;
+        }
+
+        .pixel.selected {
+            border: 2px solid var(--high-impact-color);
+            transform: scale(1.08);
+        }
+
+        .pixel .dot {
+            width: 100%;
+            height: 14px;
+            border-radius: 7px 7px 0 0;
+        }
+
+        /* ---- Palette ---- */
+        .palette {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .swatch {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            border: 2px solid #333;
+            cursor: pointer;
+        }
+
+        .swatch.active {
+            border-color: var(--high-impact-color);
+            box-shadow: 0 0 0 3px rgba(249, 194, 27, 0.35);
+        }
+
+        .custom-color {
+            width: 40px;
+            height: 40px;
+            padding: 0;
+            border: 2px dashed #555;
+            border-radius: 50%;
+            background: transparent;
+            cursor: pointer;
+        }
+
+        /* ---- Group cards ---- */
+        .group-card {
+            background: var(--panel-bg);
+            border: 1px solid var(--panel-border);
+            border-radius: 14px;
+            margin: 14px;
+            padding: 16px;
+        }
+
+        .group-card .group-title {
+            font-weight: 600;
+            color: #fff;
+            font-size: 1rem;
+        }
+
+        .member-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            background: #000;
+            border: 1px solid #333;
+            border-radius: 999px;
+            padding: 2px 8px;
+            font-size: 0.72rem;
+            margin: 2px;
+        }
+
+        .member-chip .chip-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+        }
+
+        .member-chip .chip-x {
+            color: #6b7280;
+            cursor: pointer;
+            font-weight: 700;
+        }
+
+        /* ---- FX list ---- */
+        .fx-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: var(--panel-bg);
+            border: 1px solid var(--panel-border);
+            border-radius: 12px;
+            margin: 0 14px 10px;
+            padding: 14px 16px;
+            cursor: pointer;
+        }
+
+        .fx-item .fx-name { font-weight: 600; color: #fff; }
+        .fx-item .fx-desc { font-size: 0.75rem; color: #9ca3af; }
+        .fx-item.selected { border-color: var(--high-impact-color); }
+
+        .form-select, .form-control {
+            background-color: #000;
+            border: 1px solid #333;
+            color: #e5e7eb;
+        }
+
+        .form-select:focus, .form-control:focus {
+            background-color: #000;
+            color: #fff;
+            border-color: var(--high-impact-color);
+            box-shadow: 0 0 0 0.2rem rgba(249, 194, 27, 0.25);
+        }
+
+        .btn-gold {
+            background: var(--high-impact-color);
+            border-color: var(--high-impact-color);
+            color: #000;
+            font-weight: 600;
+        }
+
+        .btn-gold:hover { background: #ffe066; border-color: #ffe066; color: #000; }
+
+        .btn-outline-gold {
+            background: transparent;
+            border: 1px solid var(--high-impact-color);
+            color: var(--high-impact-color);
+        }
+
+        .btn-outline-gold:hover { background: var(--high-impact-color); color: #000; }
+
+        .selected-count {
+            color: var(--high-impact-color);
+            font-weight: 600;
+        }
+
+        .lab-note {
+            color: #6b7280;
+            font-size: 0.75rem;
+            text-align: center;
+            padding: 10px 16px 26px;
+        }
+
+        /* ---- Assign modal ---- */
+        .modal-content {
+            background: #151515;
+            border: 1px solid var(--high-impact-color);
+            border-radius: 16px;
+            color: #e5e7eb;
+        }
+
+        .modal-header {
+            border-bottom: 1px solid var(--panel-border);
+        }
+
+        .modal-header .btn-close {
+            filter: invert(1);
+        }
+
+        .modal-title {
+            color: var(--high-impact-color);
+            font-size: 1rem;
+        }
+
+        .assign-strip .pixel {
+            width: 40px;
+            height: 40px;
+            font-size: 0.68rem;
+        }
+
+        .assign-strip .pixel.in-group {
+            border: 2px solid var(--high-impact-color);
+            transform: scale(1.05);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="lab-header">
+        <h1>Lights Lab</h1>
+    </div>
+
+    <!-- Tabs -->
+    <div class="lab-tabs">
+        <button class="lab-tab active" data-tab="groups">Groups</button>
+        <button class="lab-tab" data-tab="setup">Setup</button>
+    </div>
+
+    <!-- ================= GROUPS TAB ================= -->
+    <div class="tab-pane active" id="tab-groups">
+
+        <div class="lab-card">
+            <h2>LED Map Preview</h2>
+            <div class="strip" id="mapStrip"></div>
+        </div>
+
+        <div class="lab-card">
+            <div class="d-flex gap-2">
+                <input type="text" class="form-control" id="newGroupName" placeholder="New group name (e.g. Rock Lights)">
+                <button class="btn btn-gold text-nowrap" id="addGroup">+ Add</button>
+            </div>
+        </div>
+
+        <div id="groupList"></div>
+    </div>
+
+    <!-- ================= SETUP TAB ================= -->
+    <div class="tab-pane" id="tab-setup">
+        <div class="lab-card">
+            <h2>Configure</h2>
+            <div class="mb-3">
+                <label class="form-label">Total LEDs</label>
+                <div class="d-flex gap-2">
+                    <input type="number" class="form-control" id="ledCount" value="30" min="1" max="300" inputmode="numeric">
+                    <button class="btn btn-gold text-nowrap" id="applyCount">Apply</button>
+                </div>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Data Pin (GPIO)</label>
+                <input type="text" class="form-control" id="dataPin" value="27" readonly>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Strip Type</label>
+                <select class="form-select" id="stripType">
+                    <option>WS2812B (GRB, 800kHz)</option>
+                    <option>WS2811 (RGB, 800kHz)</option>
+                    <option>SK6812 (GRBW)</option>
+                </select>
+            </div>
+            <div>
+                <label class="form-label">Max Brightness <span class="selected-count" id="brightVal">80</span>%</label>
+                <input type="range" class="form-range" id="brightness" min="1" max="100" value="80">
+            </div>
+        </div>
+
+        <!-- <div class="lab-card">
+            <h2>Strip Preview</h2>
+            <div class="strip" id="setupStrip"></div>
+        </div> -->
+    </div>
+
+    <!-- ================= ASSIGN LEDS MODAL ================= -->
+    <div class="modal fade" id="assignModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="assignTitle">Assign LEDs</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="small mb-2" style="color:#9ca3af;">Tap LEDs to add/remove them from this group.</div>
+
+                    <label class="form-label small mb-1" style="color:#9ca3af;">Group Name</label>
+                    <input type="text" class="form-control form-control-sm mb-3" id="assignGroupName" value="">
+
+                    <div class="strip assign-strip mb-3" id="assignStrip"></div>
+
+                    <label class="form-label small mb-1" style="color:#9ca3af;">Group Color</label>
+                    <div class="palette mb-3" id="assignPalette">
+                        <div class="swatch" data-color="#ff0000" style="background:#ff0000"></div>
+                        <div class="swatch" data-color="#ff8800" style="background:#ff8800"></div>
+                        <div class="swatch" data-color="#f9c21b" style="background:#f9c21b"></div>
+                        <div class="swatch" data-color="#00cc44" style="background:#00cc44"></div>
+                        <div class="swatch" data-color="#0088ff" style="background:#0088ff"></div>
+                        <div class="swatch" data-color="#8844ff" style="background:#8844ff"></div>
+                        <div class="swatch" data-color="#ffffff" style="background:#ffffff"></div>
+                        <input type="color" class="custom-color" id="assignCustomColor" value="#ff0000" title="Custom color">
+                    </div>
+
+                    <label class="form-label small mb-1" style="color:#9ca3af;">Pattern</label>
+                    <select class="form-select" id="assignPattern"></select>
+                </div>
+                <div class="modal-footer" style="border-top: 1px solid var(--panel-border);">
+                    <span class="small me-auto"><span class="selected-count" id="assignCount">0</span> LEDs in group</span>
+                    <button type="button" class="btn btn-gold" data-bs-dismiss="modal">Done</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/bootstrap.bundle.min.js"></script>
+    <script>
+        // ---------------------------------------------------------------
+        // Demo JS — layout poke only. No data model, no firmware comms.
+        // ---------------------------------------------------------------
+
+        const PATTERNS = [
+            { name: 'Solid',         desc: 'All LEDs one color' },
+            { name: 'Blink',         desc: 'Whole group flashes on/off' },
+            { name: 'Strobe',        desc: 'Rapid white flashes' },
+            { name: 'Chase',         desc: 'Single dot runs along the group' },
+            { name: 'Comet',         desc: 'Dot with fading tail' },
+            { name: 'Breathing',     desc: 'Slow brightness fade in/out' },
+            { name: 'Heartbeat',     desc: 'Double-pulse thump' },
+            { name: 'Police Flash',  desc: 'Alternating red/blue strobes' },
+            { name: 'Fire',          desc: 'Flickering orange/red' },
+            { name: 'Rainbow',       desc: 'Cycling hue across the group' },
+            { name: 'Larson Scanner',desc: 'KITT-style sweeping eye' },
+            { name: 'Off',           desc: 'Group disabled' }
+        ];
+
+        let ledCount = 30;
+        let groups = [];               // { name, color, pattern, members: [] }
+        let assignTarget = null;       // group index open in the assign modal
+
+        const assignModal = new bootstrap.Modal(document.getElementById('assignModal'));
+
+        // ---------- Tabs ----------
+        document.querySelectorAll('.lab-tab').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.lab-tab').forEach(b => b.classList.remove('active'));
+                document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+                btn.classList.add('active');
+                document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+            });
+        });
+
+        // ---------- Strips ----------
+        function groupColorFor(i) {
+            const g = groups.find(g => g.members.includes(i));
+            return g ? g.color : null;
+        }
+
+        function pixelHtml(i) {
+            const color = groupColorFor(i);
+            return `<div class="dot" style="background:${color || 'transparent'}"></div><span>${i + 1}</span>`;
+        }
+
+        function renderStrips() {
+            ['mapStrip'].forEach(id => {
+                const el = document.getElementById(id);
+                el.innerHTML = '';
+                stripDots[id] = [];
+                for (let i = 0; i < ledCount; i++) {
+                    const px = document.createElement('div');
+                    px.className = 'pixel';
+                    px.dataset.index = i;
+                    px.innerHTML = pixelHtml(i);
+                    el.appendChild(px);
+                    stripDots[id].push(px.querySelector('.dot'));
+                }
+            });
+        }
+
+        // ---------- Animation engine ----------
+        let stripDots = { mapStrip: [], assignStrip: [] };
+        let ledGroupMap = [];   // led index -> group object or null
+        let ledGroupPos = [];   // led index -> position within group members
+
+        function rebuildGroupMaps() {
+            ledGroupMap = new Array(ledCount).fill(null);
+            ledGroupPos = new Array(ledCount).fill(-1);
+            groups.forEach(g => g.members.forEach((m, pos) => {
+                ledGroupMap[m] = g;
+                ledGroupPos[m] = pos;
+            }));
+        }
+
+        function hexToRgb(hex) {
+            const n = parseInt(hex.slice(1), 16);
+            return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+        }
+
+        // Deterministic per-LED flicker value for Fire (stable within each ~90ms window)
+        function flicker(ledIdx, t) {
+            const q = Math.floor(t / 90);
+            const x = Math.sin(q * 12.9898 + ledIdx * 78.233) * 43758.5453;
+            return x - Math.floor(x);
+        }
+
+        function patternState(g, pos, count, base, ledIdx, t) {
+            const cyc = (periodMs) => (t % periodMs) / periodMs;   // 0..1
+            switch (g.pattern) {
+                case 'Off':
+                    return { ...base, bright: 0 };
+                case 'Blink': {
+                    const on = cyc(800) < 0.5;
+                    return { ...base, bright: on ? 1 : 0 };
+                }
+                case 'Strobe': {
+                    const p = cyc(500);
+                    const on = p < 0.08 || (p > 0.16 && p < 0.24);
+                    return { r: 255, g: 255, b: 255, bright: on ? 1 : 0 };
+                }
+                case 'Breathing': {
+                    const b = 0.5 - 0.5 * Math.cos(cyc(2400) * 2 * Math.PI);
+                    return { ...base, bright: 0.05 + 0.95 * b };
+                }
+                case 'Heartbeat': {
+                    const p = cyc(1200);
+                    const pulse = (x, c, w) => Math.exp(-((x - c) ** 2) / (2 * w * w));
+                    const b = Math.min(1, pulse(p, 0.12, 0.06) + 0.8 * pulse(p, 0.34, 0.06));
+                    return { ...base, bright: 0.05 + 0.95 * b };
+                }
+                case 'Chase': {
+                    const head = Math.floor(cyc(Math.max(600, count * 120)) * count);
+                    return { ...base, bright: pos === head ? 1 : 0.06 };
+                }
+                case 'Comet': {
+                    const hp = cyc(Math.max(900, count * 150)) * count;
+                    const d = (hp - pos + count) % count;
+                    return { ...base, bright: Math.exp(-d * 0.9) };
+                }
+                case 'Larson Scanner': {
+                    const p = cyc(Math.max(1000, count * 160));
+                    const tri = p < 0.5 ? p * 2 : 2 - p * 2;
+                    const hp = tri * (count - 1);
+                    const d = Math.abs(hp - pos);
+                    return { ...base, bright: Math.exp(-d * d * 0.8) };
+                }
+                case 'Police Flash': {
+                    // red half strobes, then blue half, 150ms phases
+                    const phase = Math.floor(t / 150) % 4;
+                    const isRedLed = pos % 2 === 0;
+                    const on = (phase === 0 && isRedLed) || (phase === 2 && !isRedLed);
+                    return isRedLed ? { r: 255, g: 0, b: 0, bright: on ? 1 : 0 }
+                                    : { r: 0, g: 64, b: 255, bright: on ? 1 : 0 };
+                }
+                case 'Fire': {
+                    const b = flicker(ledIdx, t);
+                    return { r: 255, g: Math.floor(60 + b * 90), b: 0, bright: 0.35 + b * 0.65 };
+                }
+                case 'Rainbow': {
+                    const hue = Math.floor((t / 20 + pos * (360 / Math.max(count, 1))) % 360);
+                    return { hsl: `hsl(${hue}, 100%, 50%)`, bright: 1 };
+                }
+                case 'Solid':
+                default:
+                    return { ...base, bright: 1 };
+            }
+        }
+
+        function tick(t) {
+            ['mapStrip', 'assignStrip'].forEach(id => {
+                stripDots[id].forEach((dot, i) => {
+                    if (!dot) return;
+                    const g = ledGroupMap[i];
+                    if (!g) return;
+                    const base = hexToRgb(g.color);
+                    const s = patternState(g, ledGroupPos[i], g.members.length, base, i, t);
+                    dot.style.background = s.hsl || `rgb(${s.r}, ${s.g}, ${s.b})`;
+                    dot.style.opacity = (0.12 + 0.88 * s.bright).toFixed(2);
+                });
+            });
+            requestAnimationFrame(tick);
+        }
+        requestAnimationFrame(tick);
+
+        // ---------- Groups (newest first) ----------
+        function renderGroups() {
+            const list = document.getElementById('groupList');
+            list.innerHTML = '';
+
+            groups.forEach((g, gi) => {
+                const card = document.createElement('div');
+                card.className = 'group-card';
+
+                const chips = g.members.length
+                    ? g.members.map(mi => `
+                        <span class="member-chip">
+                            <span class="chip-dot" style="background:${g.color}"></span>
+                            ${mi + 1}
+                            <span class="chip-x" data-group="${gi}" data-led="${mi}">&times;</span>
+                        </span>`).join('')
+                    : '<span class="small" style="color:#6b7280;">No LEDs assigned</span>';
+
+                card.innerHTML = `
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="group-title">${g.name} (${g.pattern})</span>
+                        <div class="d-flex gap-2">
+                            <button class="btn btn-sm btn-outline-gold" data-pick="${gi}">Edit Group</button>
+                            <button class="btn btn-sm btn-outline-danger" data-del="${gi}">Delete</button>
+                        </div>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-start mb-2">
+                        <!-- <label class="form-label small mb-0" style="color:#9ca3af;">Assigned LEDs</label> -->
+                        <div class="text-end">${chips}</div>
+                    </div>`;
+                list.appendChild(card);
+            });
+
+            list.querySelectorAll('[data-del]').forEach(b =>
+                b.addEventListener('click', () => { groups.splice(+b.dataset.del, 1); renderAll(); }));
+
+            list.querySelectorAll('[data-pick]').forEach(b =>
+                b.addEventListener('click', () => openAssignModal(+b.dataset.pick)));
+
+            list.querySelectorAll('.chip-x').forEach(x =>
+                x.addEventListener('click', () => {
+                    const g = groups[+x.dataset.group];
+                    g.members = g.members.filter(m => m !== +x.dataset.led);
+                    renderAll();
+                }));
+        }
+
+        document.getElementById('addGroup').addEventListener('click', () => {
+            const input = document.getElementById('newGroupName');
+            groups.unshift({
+                name: input.value.trim() || `Group ${groups.length + 1}`,
+                color: '#ff0000',
+                pattern: 'Solid',
+                members: []
+            });
+            input.value = '';
+            renderAll();
+        });
+
+        // ---------- Assign modal ----------
+        function openAssignModal(gi) {
+            assignTarget = gi;
+            document.getElementById('assignTitle').textContent = `Assign LEDs — ${groups[gi].name} (${groups[gi].pattern})`;
+            
+            // Set the group name in the modal
+            document.getElementById('assignGroupName').value = groups[gi].name;
+            
+            syncAssignPalette(groups[gi].color);
+            const sel = document.getElementById('assignPattern');
+            sel.innerHTML = PATTERNS.map(p =>
+                `<option ${p.name === groups[gi].pattern ? 'selected' : ''}>${p.name}</option>`).join('');
+            renderAssignStrip();
+            assignModal.show();
+        }
+
+        document.getElementById('assignPattern').addEventListener('change', (e) => {
+            if (assignTarget === null) return;
+            groups[assignTarget].pattern = e.target.value;
+            // Update the modal title to reflect the new pattern
+            document.getElementById('assignTitle').textContent = `Assign LEDs — ${groups[assignTarget].name} (${e.target.value})`;
+            // Re-render the groups list to update the pattern display
+            renderGroups();
+        });
+
+        function renderAssignStrip() {
+            const g = groups[assignTarget];
+            const el = document.getElementById('assignStrip');
+            el.innerHTML = '';
+            stripDots.assignStrip = [];
+            for (let i = 0; i < ledCount; i++) {
+                const inGroup = g.members.includes(i);
+                const px = document.createElement('div');
+                px.className = 'pixel' + (inGroup ? ' in-group' : '');
+                px.dataset.index = i;
+                px.innerHTML = pixelHtml(i);
+                px.addEventListener('click', () => {
+                    const idx = g.members.indexOf(i);
+                    idx >= 0 ? g.members.splice(idx, 1) : g.members.push(i);
+                    g.members.sort((a, b) => a - b);
+                    rebuildGroupMaps();
+                    renderAssignStrip();
+                });
+                el.appendChild(px);
+                stripDots.assignStrip.push(px.querySelector('.dot'));
+            }
+            document.getElementById('assignCount').textContent = g.members.length;
+        }
+
+        function syncAssignPalette(color) {
+            document.querySelectorAll('#assignPalette .swatch').forEach(s =>
+                s.classList.toggle('active', s.dataset.color === color));
+            document.getElementById('assignCustomColor').value = color;
+        }
+
+        document.getElementById('assignPalette').addEventListener('click', (e) => {
+            const sw = e.target.closest('.swatch');
+            if (!sw || assignTarget === null) return;
+            groups[assignTarget].color = sw.dataset.color;
+            syncAssignPalette(sw.dataset.color);
+            renderStrips();
+            renderAssignStrip();
+        });
+
+        document.getElementById('assignCustomColor').addEventListener('input', (e) => {
+            if (assignTarget === null) return;
+            groups[assignTarget].color = e.target.value;
+            syncAssignPalette(e.target.value);
+            renderStrips();
+            renderAssignStrip();
+        });
+
+        document.getElementById('assignModal').addEventListener('hidden.bs.modal', () => {
+            assignTarget = null;
+            renderAll();
+        });
+
+        // Handle group name changes
+        document.getElementById('assignGroupName').addEventListener('input', (e) => {
+            if (assignTarget !== null) {
+                groups[assignTarget].name = e.target.value;
+                // Update the modal title to reflect the new name
+                document.getElementById('assignTitle').textContent = `Assign LEDs — ${e.target.value} (${groups[assignTarget].pattern})`;
+            }
+        });
+
+
+
+        // ---------- Setup ----------
+        document.getElementById('applyCount').addEventListener('click', () => {
+            ledCount = Math.max(1, Math.min(300, +document.getElementById('ledCount').value || 1));
+            groups.forEach(g => g.members = g.members.filter(m => m < ledCount));
+            renderAll();
+        });
+
+        document.getElementById('brightness').addEventListener('input', (e) => {
+            document.getElementById('brightVal').textContent = e.target.value;
+        });
+
+        function renderAll() {
+            rebuildGroupMaps();
+            renderStrips();
+            renderGroups();
+        }
+
+        // ---------- Seed demo data ----------
+        groups = [
+            { name: 'Rock Lights',  color: '#0088ff', pattern: 'Breathing', members: [10, 11, 20] },
+            { name: 'Front Bumper', color: '#ff0000', pattern: 'Blink',     members: [0, 1, 2] }
+        ];
+
+        renderAll();
+    </script>
+</body>
+</html>
