@@ -11010,6 +11010,48 @@ window.addEventListener('beforeunload', function(event) {
             saveServoParameter(servoName, 'min', normalizedMin);
         }
 
+        function bindSliderInteractionStep(slider, instance, step) {
+            const inputs = slider.querySelectorAll('input[type="range"]');
+            let pointerActive = false;
+            const updateStep = () => {
+                const values = pointerActive ? null : instance.value();
+                inputs.forEach((input, index) => {
+                    input.step = pointerActive ? step : 1;
+                    if (values) input.value = values[index];
+                });
+            };
+            const isSliderTarget = event => slider.contains(event.target);
+            slider.parentElement.addEventListener('pointerdown', event => {
+                if (!isSliderTarget(event)) return;
+                pointerActive = true;
+                updateStep();
+            }, true);
+            ['pointerup', 'pointercancel'].forEach(eventName => {
+                document.addEventListener(eventName, () => {
+                    if (!pointerActive) return;
+                    pointerActive = false;
+                    updateStep();
+                });
+            });
+            slider.parentElement.addEventListener('keydown', event => {
+                const thumb = event.target.closest('.range-slider__thumb[data-upper]');
+                const direction = ['ArrowRight', 'ArrowUp'].includes(event.key) ? 1
+                    : ['ArrowLeft', 'ArrowDown'].includes(event.key) ? -1 : 0;
+                if (!thumb || !isSliderTarget(event) || thumb.getAttribute('aria-disabled') === 'true' || !direction) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const [min, current] = instance.value();
+                const next = direction > 0
+                    ? (Math.floor(current / step) + 1) * step
+                    : (Math.ceil(current / step) - 1) * step;
+                instance.value([min, next]);
+            }, true);
+            window.addEventListener('blur', () => {
+                pointerActive = false;
+                updateStep();
+            });
+        }
+
         function initTuningSliders() {
             // Helper function to update tuning slider thumb label
             function updateTuningThumbLabel(sliderId, value, decimals = 0) {
@@ -11172,6 +11214,7 @@ window.addEventListener('beforeunload', function(event) {
                 }
             });
             tuningSliderInstances.rideHeight = { element: rideHeightElement, instance: rideHeightInstance };
+            bindSliderInteractionStep(rideHeightElement, rideHeightInstance, tuningStepperConfigs.rideHeight.buttonStep);
             updateTuningThumbLabel('sliderRideHeight', 50, 0);
             updateTuningParamLabel('rideHeightLabel', 50, 0, 100, ['Lowest', 'Mid', 'Highest']);
             attachReleaseSaveHandler(rideHeightElement, 'rideHeight');
@@ -11383,6 +11426,7 @@ window.addEventListener('beforeunload', function(event) {
                 }
             });
             tuningSliderInstances.balance = { element: balanceElement, instance: balanceInstance };
+            bindSliderInteractionStep(balanceElement, balanceInstance, tuningStepperConfigs.balance.buttonStep);
             updateTuningThumbLabel('sliderBalance', 50, 0);
             attachReleaseSaveHandler(balanceElement, 'balance');
 
@@ -11464,7 +11508,7 @@ window.addEventListener('beforeunload', function(event) {
                         button.addEventListener('click', () => {
                             if (tuningSliderLocks[sliderKey] || localStorage.getItem('tuningParametersLocked') === 'true') return;
                             const current = normalizeTuningStepperValue(sliderKey, getTuningStepperCurrentValue(sliderKey));
-                            const nextValue = normalizeTuningStepperValue(sliderKey, current + (Number(button.dataset.direction) || 0) * config.step);
+                            const nextValue = normalizeTuningStepperValue(sliderKey, current + (Number(button.dataset.direction) || 0) * (config.buttonStep ?? config.step));
                             if (nextValue === current) return;
                             setTuningSliderElementValue(sliderKey, config.min, nextValue);
                             commitTuningSliderSave(sliderKey);
@@ -11725,8 +11769,11 @@ window.addEventListener('beforeunload', function(event) {
                         rangeSlideDisabled: true,
                         onInput: function(value) {
                             const rawValue = Math.round(value[1]);
-                            const normalizedMin = normalizeServoMinStepperValue(servoName, rawValue);
+                            let normalizedMin = normalizeServoMinStepperValue(servoName, rawValue);
                             if (normalizedMin !== rawValue) {
+                                if (Number(minEl.querySelector('input[type="range"]').step) === servoEpaButtonStep) {
+                                    normalizedMin = Math.floor(normalizedMin / servoEpaButtonStep) * servoEpaButtonStep;
+                                }
                                 minInst.value([0, normalizedMin]);
                             }
                             updateSingleThumbLabel(servoMinIds[servoName], normalizedMin);
@@ -11740,6 +11787,7 @@ window.addEventListener('beforeunload', function(event) {
                     });
                     servoSliderInstances[servoName].minElement = minEl;
                     servoSliderInstances[servoName].minInstance = minInst;
+                    bindSliderInteractionStep(minEl, minInst, servoEpaButtonStep);
                     updateSingleThumbLabel(servoMinIds[servoName], defaultMin);
                     attachServoReleaseSaveHandler(minEl, servoName, 'min');
                 }
@@ -11756,8 +11804,11 @@ window.addEventListener('beforeunload', function(event) {
                         rangeSlideDisabled: true,
                         onInput: function(value) {
                             const rawValue = Math.round(value[1]);
-                            const normalizedMax = normalizeServoMaxStepperValue(servoName, rawValue);
+                            let normalizedMax = normalizeServoMaxStepperValue(servoName, rawValue);
                             if (normalizedMax !== rawValue) {
+                                if (Number(maxEl.querySelector('input[type="range"]').step) === servoEpaButtonStep) {
+                                    normalizedMax = Math.ceil(normalizedMax / servoEpaButtonStep) * servoEpaButtonStep;
+                                }
                                 maxInst.value([0, normalizedMax]);
                             }
                             updateSingleThumbLabel(servoMaxIds[servoName], normalizedMax);
@@ -11771,6 +11822,7 @@ window.addEventListener('beforeunload', function(event) {
                     });
                     servoSliderInstances[servoName].maxElement = maxEl;
                     servoSliderInstances[servoName].maxInstance = maxInst;
+                    bindSliderInteractionStep(maxEl, maxInst, servoEpaButtonStep);
                     updateSingleThumbLabel(servoMaxIds[servoName], defaultMax);
                     attachServoReleaseSaveHandler(maxEl, servoName, 'max');
                 }
@@ -11863,7 +11915,7 @@ window.addEventListener('beforeunload', function(event) {
                     control.querySelectorAll('.slider-stepper-btn').forEach(button => {
                         button.addEventListener('click', () => {
                             const current = Math.round(servoSliderValues?.[servoName]?.min ?? config.min);
-                            const nextValue = normalizeServoMinStepperValue(servoName, current + (Number(button.dataset.direction) || 0) * config.step);
+                            const nextValue = normalizeServoMinStepperValue(servoName, current + (Number(button.dataset.direction) || 0) * servoEpaButtonStep);
                             if (nextValue === current) return;
                             setServoMinSliderElementValue(servoName, nextValue);
                             commitServoSliderSave(servoName, 'min');
@@ -11883,7 +11935,7 @@ window.addEventListener('beforeunload', function(event) {
                     control.querySelectorAll('.slider-stepper-btn').forEach(button => {
                         button.addEventListener('click', () => {
                             const current = Math.round(servoSliderValues?.[servoName]?.max ?? config.max);
-                            const nextValue = normalizeServoMaxStepperValue(servoName, current + (Number(button.dataset.direction) || 0) * config.step);
+                            const nextValue = normalizeServoMaxStepperValue(servoName, current + (Number(button.dataset.direction) || 0) * servoEpaButtonStep);
                             if (nextValue === current) return;
                             setServoMaxSliderElementValue(servoName, nextValue);
                             commitServoSliderSave(servoName, 'max');
@@ -11948,7 +12000,7 @@ window.addEventListener('beforeunload', function(event) {
         };
 
         const tuningStepperConfigs = {
-            rideHeight:     { min: 0,    max: 100,  step: 1,    decimals: 0, valueKey: 'rideHeightOffset' },
+            rideHeight:     { min: 0,    max: 100,  step: 1, buttonStep: 5, decimals: 0, valueKey: 'rideHeightOffset' },
             travelDeg:      { min: 10,   max: 160,  step: 5,    decimals: 0, valueKey: 'travelDeg' },
             omegaN:         { min: 0.5,  max: 15.0, step: 0.1,  decimals: 1, valueKey: 'omegaN' },
             zeta:           { min: 0.05, max: 0.95, step: 0.05, decimals: 2, valueKey: 'zeta' },
@@ -11957,7 +12009,7 @@ window.addEventListener('beforeunload', function(event) {
             hyst:           { min: 0.0,  max: 0.5,  step: 0.05, decimals: 2, valueKey: 'inputHyst' },
             masterFeel:     { min: 0,    max: 100,  step: 1,    decimals: 0, valueKey: 'masterFeel' },
             reactionSpeed:  { min: 0.1,  max: 5.0,  step: 0.1,  decimals: 1, valueKey: 'reactionSpeed' },
-            balance:        { min: 0,    max: 100,  step: 1,    decimals: 0, valueKey: 'frontRearBalance' },
+            balance:        { min: 0,    max: 100,  step: 1, buttonStep: 5, decimals: 0, valueKey: 'frontRearBalance' },
             cornerGain:     { min: -2.0, max: 2.0,  step: 0.1,  decimals: 1, valueKey: 'cornerGain' },
             cornerResponse: { min: 0.05, max: 1.0,  step: 0.05, decimals: 2, valueKey: 'cornerResponse' },
             sensorRate:     { min: 5,    max: 50,   step: 1,    decimals: 0, valueKey: 'sampleRate' }
@@ -11999,6 +12051,8 @@ window.addEventListener('beforeunload', function(event) {
             rearLeft: { min: -30, max: 30, step: 1 },
             rearRight: { min: -30, max: 30, step: 1 }
         };
+
+        const servoEpaButtonStep = 5;
 
         const servoMinStepperConfigs = {
             frontLeft: { min: 0, max: 178, step: 1 },
@@ -12636,7 +12690,6 @@ window.addEventListener('beforeunload', function(event) {
             const card = document.getElementById('servoSettingsCard');
             const lockIcon = iconElement || document.getElementById('servoSettingsLockIcon');
             const body = document.getElementById('servoSettingsCardBody') || card?.querySelector('.card-body');
-            const autoCalibrateBtn = document.getElementById('servoAutoCalibrateBtn');
             const allLocked = servoTrimLocked && servoRotationLocked;
             if (card) {
                 card.classList.toggle('trim-locked', servoTrimLocked);
@@ -12650,13 +12703,6 @@ window.addEventListener('beforeunload', function(event) {
                 lockedTitle: 'Unlock trim and direction controls',
                 unlockedTitle: 'Lock trim and direction controls'
             });
-            if (autoCalibrateBtn) {
-                autoCalibrateBtn.disabled = allLocked;
-                autoCalibrateBtn.setAttribute('aria-disabled', allLocked ? 'true' : 'false');
-                autoCalibrateBtn.title = allLocked
-                    ? 'Unlock Trim / Rotation to run Auto Calibrate'
-                    : 'Run Auto Calibrate';
-            }
             syncServoTrimStepperButtons();
         }
 

@@ -3,3 +3,5 @@ ai-active-suspension-3.zip
 node_modules/
 dev-server.js
 certs/
+android/.DS_Store
+.DS_Store

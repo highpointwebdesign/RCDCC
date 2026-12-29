@@ -1219,11 +1219,12 @@
                                     class="btn btn-sm btn-gold w-100 mt-2"
                                     id="servoAutoCalibrateBtn"
                                     aria-label="Run servo raise-direction calibration"
-                                    onclick="runServoDirectionCalibration(this)">
+                                    aria-disabled="true"
+                                    disabled>
                                     Run Calibration
                                 </button>
                                 <div class="small text-muted mt-2" id="servoCalibrationStatus">
-                                    Tests each corner servo and updates Reverse Servo toggles to match actual raise direction.
+                                    Calibration is unavailable while its servo movement commands are being corrected.
                                 </div>
                             </div>
 
@@ -1830,7 +1831,7 @@
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="button" class="btn btn-primary w-100 mt-2 btn-gold" id="autoLevelStartBtn">
+                    <button type="button" class="btn btn-primary w-100 mt-2 btn-gold" id="autoLevelStartBtn" disabled>
                         <span class="material-symbols-outlined" >play_circle</span>
                         Start Auto Level
                     </button>
