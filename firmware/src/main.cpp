@@ -877,6 +877,22 @@ bool applySystemCommandPayload(const String& payload) {
     return runServoTestCommand(idx, dir);
   }
 
+  if (command == "reset_servo") {
+    const String servo = doc["servo"] | "";
+    const String requestId = doc["request_id"] | "";
+    if (!storageManager.resetServoSettings(servo, requestId)) return false;
+    const uint8_t index = servo == "frontLeft" ? 0
+                        : servo == "frontRight" ? 1
+                        : servo == "rearLeft" ? 2 : 3;
+    const RCDCCConfigState& state = storageManager.getCurrentState();
+    const RCDCCServoState& settings = index == 0 ? state.servoFL
+                                      : index == 1 ? state.servoFR
+                                      : index == 2 ? state.servoRL : state.servoRR;
+    refreshSuspensionRuntimeFromStorage();
+    setManualServoOverride(index, static_cast<uint16_t>(clampI32Safe(settings.trimUs, settings.minUs, settings.maxUs)));
+    return true;
+  }
+
   if (command == "reset" || command == "resetconfig") {
     storageManager.resetToDefaults();
     return true;

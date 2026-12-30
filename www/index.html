@@ -971,13 +971,15 @@
                                         <span class="material-symbols-outlined icon-action" id="perServoSettingsChevron" title="Collapse per-servo setup">keyboard_arrow_down</span>
                                     </div>
                                 </div>
-                                <div class="card-body p-0" id="perServoSettingsCardBody">
+                                <p id="perServoSettingsUnavailable" class="small text-muted mb-2" role="status">Servo settings unavailable or outside the app's range. Reconnect or update the firmware.</p>
+                                <div class="card-body p-0" id="perServoSettingsCardBody" inert>
                                 <div class="per-servo-grid">
                                     <!-- Front Left -->
                                     <div class="per-servo-panel">
                                         <div class="per-servo-header">
                                             <span class="material-symbols-outlined" style="transform: rotate(-45deg); color: var(--danger);">arrow_warm_up</span>
                                             <span>Front Left</span>
+                                            <button type="button" class="per-servo-reset" data-servo="frontLeft" aria-label="Reset front left servo" title="Reset front left servo"><span class="material-symbols-outlined" aria-hidden="true">reset_settings</span></button>
                                         </div>
                                         <div class="per-servo-invert-row">
                                             <label class="form-check-label" for="servoFLInvert">Invert</label>
@@ -1015,6 +1017,7 @@
                                         <div class="per-servo-header">
                                             <span class="material-symbols-outlined" style="transform: rotate(45deg); color: var(--danger);">arrow_warm_up</span>
                                             <span>Front Right</span>
+                                            <button type="button" class="per-servo-reset" data-servo="frontRight" aria-label="Reset front right servo" title="Reset front right servo"><span class="material-symbols-outlined" aria-hidden="true">reset_settings</span></button>
                                         </div>
                                         <div class="per-servo-invert-row">
                                             <label class="form-check-label" for="servoFRInvert">Invert</label>
@@ -1052,6 +1055,7 @@
                                         <div class="per-servo-header">
                                             <span class="material-symbols-outlined icon-rotate-45 icon-danger">arrow_cool_down</span>
                                             <span>Rear Left</span>
+                                            <button type="button" class="per-servo-reset" data-servo="rearLeft" aria-label="Reset rear left servo" title="Reset rear left servo"><span class="material-symbols-outlined" aria-hidden="true">reset_settings</span></button>
                                         </div>
                                         <div class="per-servo-invert-row">
                                             <label class="form-check-label" for="servoRLInvert">Invert</label>
@@ -1089,6 +1093,7 @@
                                         <div class="per-servo-header">
                                             <span class="material-symbols-outlined icon-rotate-minus45 icon-danger">arrow_cool_down</span>
                                             <span>Rear Right</span>
+                                            <button type="button" class="per-servo-reset" data-servo="rearRight" aria-label="Reset rear right servo" title="Reset rear right servo"><span class="material-symbols-outlined" aria-hidden="true">reset_settings</span></button>
                                         </div>
                                         <div class="per-servo-invert-row">
                                             <label class="form-check-label" for="servoRRInvert">Invert</label>
@@ -1427,6 +1432,7 @@
                                                 <li>Changes apply to the vehicle <strong>in real-time</strong> — adjust a setting and observe the effect immediately.</li>
                                                 <li>If something goes wrong, <strong>power cycle the RCDCC unit</strong> — it will revert to the last saved configuration automatically.</li>
                                                 <li>Once settings are dialed in, tap <strong>Save Settings</strong>. This becomes the new last known good and will be loaded automatically on the next power cycle.</li>
+                                                <li>Each servo's reset icon restores its firmware defaults and may move the servo. Tap <strong>Save Settings</strong> to keep the reset.</li>
                                                 <li>The <strong>lock icon</strong> on each section prevents accidental changes.</li>
                                                 <li><strong>Sensor Refresh Rate</strong> controls how often the accelerometer is sampled and suspension corrections are calculated. Higher rates respond faster but increase CPU load. <strong>25 Hz</strong> (25 times per second) is the recommended default — only go higher if corrections feel sluggish, or lower to reduce heat/power consumption.</li>
                                             </ul>

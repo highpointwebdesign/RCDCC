@@ -118,6 +118,8 @@ window.addEventListener('beforeunload', function(event) {
         let bleSyncInProgress = false;
         let bleSyncInternalWritesAllowed = false;
         let garageSyncModalInstance = null;
+        let garageSyncModalOpening = false;
+        let garageSyncModalHidePending = false;
         const AUTO_PERSIST_SAVE_DELAY_MS = 1500;
         let autoPersistSaveTimer = null;
         const GARAGE_STORAGE_KEY = 'rcdcc_garage_vehicles';
@@ -265,6 +267,16 @@ window.addEventListener('beforeunload', function(event) {
                     backdrop: 'static',
                     keyboard: false
                 });
+                modalEl.addEventListener('show.bs.modal', () => {
+                    garageSyncModalOpening = true;
+                });
+                modalEl.addEventListener('shown.bs.modal', () => {
+                    garageSyncModalOpening = false;
+                    if (garageSyncModalHidePending) {
+                        garageSyncModalHidePending = false;
+                        garageSyncModalInstance.hide();
+                    }
+                });
             }
             return { modalEl, modal: garageSyncModalInstance };
         }
@@ -292,26 +304,14 @@ window.addEventListener('beforeunload', function(event) {
             handle.modal.show();
         }
 
-        function hideGarageSyncModal(options = {}) {
-            const { force = false } = options;
+        function hideGarageSyncModal() {
             const handle = getGarageSyncModal();
             if (!handle) return;
-            handle.modal.hide();
-
-            // Fallback: force cleanup if Bootstrap transition state gets stuck.
-            setTimeout(() => {
-                const modalEl = handle.modalEl;
-                if (!modalEl || (!force && !modalEl.classList.contains('show'))) return;
-
-                modalEl.classList.remove('show');
-                modalEl.style.display = 'none';
-                modalEl.removeAttribute('aria-modal');
-                modalEl.setAttribute('aria-hidden', 'true');
-
-                document.querySelectorAll('.modal-backdrop').forEach((el) => el.remove());
-                document.body.classList.remove('modal-open');
-                document.body.style.removeProperty('padding-right');
-            }, 320);
+            if (garageSyncModalOpening) {
+                garageSyncModalHidePending = true;
+            } else {
+                handle.modal.hide();
+            }
         }
 
         function updateVehicleQuickNav(sectionId = null) {
@@ -742,6 +742,11 @@ window.addEventListener('beforeunload', function(event) {
         // ==================== Phase 2: Dirty State System ====================
         // pageKey: 'tuning' | 'servo' | 'system'
         const dirtyPages = new Set();
+        let hardwareSaveInProgress = false;
+        let servoResetsInProgress = 0;
+        let servoResetRequestCounter = 0;
+        let supportsFirmwareServoReset = false;
+        let servoSettingsAvailable = false;
         const DIRTY_PAGE_LABELS = {
             tuning: 'Tuning',
             servo: 'Trim / Rotation',
@@ -783,7 +788,8 @@ window.addEventListener('beforeunload', function(event) {
                 const hardwareSaveBtn = document.getElementById('system-save-btn');
                 if (hardwareSaveBtn) {
                     const hardwareDirty = isPageDirty('system') || isPageDirty('servo');
-                    hardwareSaveBtn.disabled = !hardwareDirty;
+                    hardwareSaveBtn.disabled = !hardwareDirty || rcdccConfigurationLocked || hardwareSaveInProgress
+                        || servoResetsInProgress > 0 || (isPageDirty('servo') && !servoSettingsAvailable);
                     hardwareSaveBtn.classList.toggle('btn-gold', hardwareDirty);
                     hardwareSaveBtn.classList.toggle('btn-secondary', !hardwareDirty);
                 }
@@ -923,12 +929,24 @@ window.addEventListener('beforeunload', function(event) {
                 }
 
         async function savePage(pageKey) {
+            if (pageKey === 'system' && servoResetsInProgress > 0) {
+                toast.warning('Wait for the servo reset to finish before saving.');
+                return;
+            }
+            if (pageKey === 'system' && isPageDirty('servo') && !servoSettingsAvailable) {
+                toast.warning('Reconnect and check servo settings before saving.');
+                return;
+            }
             if (!isBleConnected()) {
                 toast.warning('Connect to Bluetooth before saving');
                 return;
             }
             const btn = document.getElementById(`${pageKey}-save-btn`);
             const originalText = btn ? btn.innerHTML : '';
+            if (pageKey === 'system') {
+                hardwareSaveInProgress = true;
+                syncServoResetButtons();
+            }
             if (btn) {
                 btn.disabled = true;
                 btn.innerHTML = '<span class="material-symbols-outlined" style="vertical-align:middle;font-size:1rem;">hourglass_empty</span> Saving...';
@@ -966,6 +984,10 @@ window.addEventListener('beforeunload', function(event) {
                 console.error('savePage failed:', e);
                 if (btn) { btn.disabled = false; }
             } finally {
+                if (pageKey === 'system') {
+                    hardwareSaveInProgress = false;
+                    syncServoResetButtons();
+                }
                 if (btn) btn.innerHTML = originalText;
                 updateDirtyUI(pageKey, isPageDirty(pageKey));
             }
@@ -1048,6 +1070,8 @@ window.addEventListener('beforeunload', function(event) {
         async function runPostConnectFlow(connectionLabel = null, showToast = true, options = {}) {
             bleSyncInProgress = true;
             bleSyncInternalWritesAllowed = true;
+            supportsFirmwareServoReset = false;
+            setServoSettingsAvailability(false);
             communicationMode = 'ble';
             hasEverBleConnection = true;
             stopAutoReconnect();
@@ -1153,7 +1177,7 @@ window.addEventListener('beforeunload', function(event) {
                 if (showSyncModal) {
                     updateGarageSyncProgress(100, 'Finalizing...');
                     await delayMs(220);
-                    hideGarageSyncModal({ force: true });
+                    hideGarageSyncModal();
                 }
                 bleSyncInternalWritesAllowed = false;
                 bleSyncInProgress = false;
@@ -1238,6 +1262,8 @@ window.addEventListener('beforeunload', function(event) {
             await bleManager.disconnect();
             communicationMode = 'ble';
             hasLoadedConfigFromDevice = false;
+            supportsFirmwareServoReset = false;
+            setServoSettingsAvailability(false);
             startHeartbeat();
             updateConnectionStatus(false);
             fetchFirmwareVersion();
@@ -3277,26 +3303,26 @@ window.addEventListener('beforeunload', function(event) {
             return {
                 servos: {
                     frontLeft: {
-                        min: Number(servoSliderValues?.frontLeft?.min) || 10,
-                        max: Number(servoSliderValues?.frontLeft?.max) || 170,
+                        min: servoSliderValues.frontLeft.min,
+                        max: servoSliderValues.frontLeft.max,
                         trim: Number(servoSliderValues?.frontLeft?.trim) || 0,
                         reversed: getServoReverseFromUi('frontLeft')
                     },
                     frontRight: {
-                        min: Number(servoSliderValues?.frontRight?.min) || 10,
-                        max: Number(servoSliderValues?.frontRight?.max) || 170,
+                        min: servoSliderValues.frontRight.min,
+                        max: servoSliderValues.frontRight.max,
                         trim: Number(servoSliderValues?.frontRight?.trim) || 0,
                         reversed: getServoReverseFromUi('frontRight')
                     },
                     rearLeft: {
-                        min: Number(servoSliderValues?.rearLeft?.min) || 10,
-                        max: Number(servoSliderValues?.rearLeft?.max) || 170,
+                        min: servoSliderValues.rearLeft.min,
+                        max: servoSliderValues.rearLeft.max,
                         trim: Number(servoSliderValues?.rearLeft?.trim) || 0,
                         reversed: getServoReverseFromUi('rearLeft')
                     },
                     rearRight: {
-                        min: Number(servoSliderValues?.rearRight?.min) || 10,
-                        max: Number(servoSliderValues?.rearRight?.max) || 170,
+                        min: servoSliderValues.rearRight.min,
+                        max: servoSliderValues.rearRight.max,
                         trim: Number(servoSliderValues?.rearRight?.trim) || 0,
                         reversed: getServoReverseFromUi('rearRight')
                     }
@@ -10006,7 +10032,7 @@ window.addEventListener('beforeunload', function(event) {
                 } finally {
                     if (useGarageSyncModalForSwitch) {
                         await delayMs(220);
-                        hideGarageSyncModal({ force: true });
+                        hideGarageSyncModal();
                     }
                 }
             } else {
@@ -10644,6 +10670,8 @@ window.addEventListener('beforeunload', function(event) {
             const applyNoVehiclePlaceholders = () => {
                 hasLoadedConfigFromDevice = false;
                 fullConfig = null;
+                supportsFirmwareServoReset = false;
+                setServoSettingsAvailability(false);
 
                 const placeholderMap = {
                     reactionSpeedBadge: '--',
@@ -10665,6 +10693,9 @@ window.addEventListener('beforeunload', function(event) {
             const applyLoadedConfig = (data) => {
                 fullConfig = mergeConfigSnapshots(fullConfig, data);
                 hasLoadedConfigFromDevice = true;
+                if (scope === 'bootstrap' || scope === 'all') {
+                    supportsFirmwareServoReset = data.servo_reset_supported === true;
+                }
 
                 if (bleManager && typeof bleManager._updateFirmwareCapabilities === 'function') {
                     const hasFirmwareMetadata = !!(data && (data.fw_version || (data.system && data.system.fw_version)));
@@ -10676,9 +10707,14 @@ window.addEventListener('beforeunload', function(event) {
                 // Load settings into Settings page
                 loadSettingsFromConfig(data);
                 updateServoSliders(data);
+                if (scope === 'bootstrap' || scope === 'all') {
+                    const names = ['frontLeft', 'frontRight', 'rearLeft', 'rearRight'];
+                    const available = names.every(name => isSupportedServoSettings(name, data.servos?.[name]));
+                    setServoSettingsAvailability(available);
+                }
 
                 // If the firmware config had no servo data, restore invert states from localStorage.
-                restoreServoReversedFromStorage();
+                if (!fullConfig.servos) restoreServoReversedFromStorage();
 
                 const localProfileSnapshot = getActiveDrivingProfileConfigSnapshot();
                 fullConfig = mergeConfigSnapshots(fullConfig, localProfileSnapshot);
@@ -11763,9 +11799,8 @@ window.addEventListener('beforeunload', function(event) {
             }
 
             // Servo PWM units: 0-180 degrees (standard servo range)
-            // Safe defaults: min=10, max=170 to prevent mechanical damage
-            const defaultMin = 10;
-            const defaultMax = 170;
+            const defaultMin = 0;
+            const defaultMax = 180;
             const defaultTrim = 0;
 
             // Initialize per-servo sliders (Trim, Min, Max) for each corner
@@ -11916,6 +11951,62 @@ window.addEventListener('beforeunload', function(event) {
                 }
             });
 
+            document.querySelectorAll('.per-servo-reset').forEach(button => {
+                button.addEventListener('click', async () => {
+                    if (!servoSettingsAvailable || rcdccConfigurationLocked || hardwareSaveInProgress || servoResetsInProgress > 0) return;
+                    if (!isBleConnected()) {
+                        toast.warning('Connect to Bluetooth before resetting servo settings.');
+                        return;
+                    }
+                    if (!supportsFirmwareServoReset) {
+                        toast.warning('Update the firmware before resetting servo settings.');
+                        return;
+                    }
+
+                    const servoName = button.dataset.servo;
+                    const requestId = `${Date.now().toString(36)}-${++servoResetRequestCounter}`;
+                    const panel = button.closest('.per-servo-panel');
+                    button.dataset.resetting = 'true';
+                    servoResetsInProgress++;
+                    panel.inert = true;
+                    syncServoResetButtons();
+                    updateDirtyUI('system', isPageDirty('system'));
+                    Object.keys(servoPendingSave[servoName]).forEach(param => {
+                        servoPendingSave[servoName][param] = false;
+                    });
+
+                    let resetSent = false;
+                    try {
+                        await bleManager.sendSystemCommand('reset_servo', { servo: servoName, request_id: requestId });
+                        resetSent = true;
+                        markPageDirty('servo');
+                        const result = await bleManager.readConfigScoped('servo_reset');
+                        const settings = result?.settings;
+                        if (result?.request_id !== requestId || result?.servo !== servoName
+                            || !isSupportedServoSettings(servoName, settings)) {
+                            throw new Error('Firmware did not confirm valid servo settings');
+                        }
+                        const config = ensureWritableFullConfig();
+                        if (!config.servos) config.servos = {};
+                        config.servos[servoName] = settings;
+                        updateServoSliders({ servos: { [servoName]: settings } });
+                        const stored = JSON.parse(localStorage.getItem(SERVO_REVERSED_STORAGE_KEY) || '{}');
+                        stored[servoName] = settings.reversed;
+                        localStorage.setItem(SERVO_REVERSED_STORAGE_KEY, JSON.stringify(stored));
+                    } catch (error) {
+                        if (resetSent) setServoSettingsAvailability(false);
+                        console.error(`Failed to reset ${servoName} servo:`, error);
+                        toast.error('Servo reset could not be confirmed. Settings may have changed; reconnect and check them.', { duration: 5000 });
+                    } finally {
+                        delete button.dataset.resetting;
+                        servoResetsInProgress--;
+                        panel.inert = false;
+                        syncServoResetButtons();
+                        updateDirtyUI('system', isPageDirty('system'));
+                    }
+                });
+            });
+
             function setServoTrimSliderElementValue(servoName, newValue) {
                 const sliderData = servoSliderInstances[servoName];
                 if (!sliderData || !sliderData.trimInstance || !sliderData.trimElement) return;
@@ -12019,10 +12110,10 @@ window.addEventListener('beforeunload', function(event) {
 
         // Track current values of servo sliders
         const servoSliderValues = {
-            frontLeft: { min: 10, max: 170, trim: 0 },
-            frontRight: { min: 10, max: 170, trim: 0 },
-            rearLeft: { min: 10, max: 170, trim: 0 },
-            rearRight: { min: 10, max: 170, trim: 0 }
+            frontLeft: { min: 0, max: 180, trim: 0 },
+            frontRight: { min: 0, max: 180, trim: 0 },
+            rearLeft: { min: 0, max: 180, trim: 0 },
+            rearRight: { min: 0, max: 180, trim: 0 }
         };
         const tuningSliderValues = {
             rideHeightOffset: 50,
@@ -12118,6 +12209,18 @@ window.addEventListener('beforeunload', function(event) {
             rearLeft: { min: 2, max: 180, step: 1 },
             rearRight: { min: 2, max: 180, step: 1 }
         };
+
+        function isSupportedServoSettings(servoName, settings) {
+            const min = servoMinStepperConfigs[servoName];
+            const max = servoMaxStepperConfigs[servoName];
+            const trim = servoTrimStepperConfigs[servoName];
+            return !!(settings && min && max && trim
+                && Number.isInteger(settings.min) && settings.min >= min.min && settings.min <= min.max
+                && Number.isInteger(settings.max) && settings.max >= max.min && settings.max <= max.max
+                && settings.min < settings.max
+                && Number.isInteger(settings.trim) && settings.trim >= trim.min && settings.trim <= trim.max
+                && typeof settings.reversed === 'boolean');
+        }
 
         function normalizeServoTrimStepperValue(servoName, value) {
             const config = servoTrimStepperConfigs[servoName];
@@ -12354,7 +12457,6 @@ window.addEventListener('beforeunload', function(event) {
 
             for (const [servoName, servoConfig] of Object.entries(servoConfigs)) {
                 if (!servoConfig) {
-                    console.warn(`No config for servo: ${servoName}`);
                     continue;
                 }
 
@@ -12363,8 +12465,8 @@ window.addEventListener('beforeunload', function(event) {
                 // Update stored values for this servo with strict min<max normalization.
                 const minConfig = servoMinStepperConfigs[servoName] || { min: 0, max: 178 };
                 const maxConfig = servoMaxStepperConfigs[servoName] || { min: 2, max: 180 };
-                let minValue = Math.round(servoConfig.min !== undefined ? servoConfig.min : 10);
-                let maxValue = Math.round(servoConfig.max !== undefined ? servoConfig.max : 170);
+                let minValue = Math.round(servoConfig.min !== undefined ? servoConfig.min : servoSliderValues[servoName].min);
+                let maxValue = Math.round(servoConfig.max !== undefined ? servoConfig.max : servoSliderValues[servoName].max);
 
                 minValue = Math.max(minConfig.min, Math.min(minConfig.max, minValue));
                 maxValue = Math.max(maxConfig.min, Math.min(maxConfig.max, maxValue));
@@ -12617,6 +12719,22 @@ window.addEventListener('beforeunload', function(event) {
             syncCardCollapseState(cardId, chevronId, storageKey, true);
         }
 
+        function setServoSettingsAvailability(available) {
+            servoSettingsAvailable = available;
+            const body = document.getElementById('perServoSettingsCardBody');
+            const message = document.getElementById('perServoSettingsUnavailable');
+            if (body) body.inert = !available;
+            if (message) message.hidden = available;
+            syncServoResetButtons();
+            updateDirtyUI('system', isPageDirty('system'));
+        }
+
+        function syncServoResetButtons() {
+            document.querySelectorAll('.per-servo-reset').forEach(button => {
+                button.disabled = !servoSettingsAvailable || rcdccConfigurationLocked || hardwareSaveInProgress || servoResetsInProgress > 0;
+            });
+        }
+
         function syncRcdccConfigurationLockUI() {
             const card = document.getElementById('rcdccConfigurationCard');
             const lockIcon = document.getElementById('rcdccConfigurationLockIcon');
@@ -12635,6 +12753,8 @@ window.addEventListener('beforeunload', function(event) {
             if (orientationSelect) {
                 orientationSelect.disabled = rcdccConfigurationLocked;
             }
+            syncServoResetButtons();
+            updateDirtyUI('system', isPageDirty('system'));
         }
 
         function toggleRcdccConfigurationLock() {

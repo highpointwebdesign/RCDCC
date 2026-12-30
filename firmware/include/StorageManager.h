@@ -19,6 +19,8 @@ private:
   NewLightsConfig newLightsConfig = {};
   bool littleFsReady = false;
   bool servoTrimResetWarning = false;
+  String lastServoResetRequestId;
+  String lastServoResetName;
 
   // Driving profiles (Phase 3)
   DrivingProfile drivingProfiles[MAX_DRIVING_PROFILES] = {};
@@ -82,6 +84,20 @@ private:
     servo.maxUs = DEFAULT_SERVO_MAX_US;
     servo.reverse = DEFAULT_SERVO_REVERSE;
     servo.rideHeight = DEFAULT_SERVO_RIDE_HT;
+  }
+
+  static void writeScopedServo(JsonObject node, const RCDCCServoState& servo) {
+    node["min"] = static_cast<int32_t>(roundf((servo.minUs - 1000) * 180.0f / 1000.0f));
+    node["max"] = static_cast<int32_t>(roundf((servo.maxUs - 1000) * 180.0f / 1000.0f));
+    node["trim"] = static_cast<int32_t>(roundf((servo.trimUs - 1500) * 180.0f / 1000.0f));
+    node["reversed"] = servo.reverse != 0;
+  }
+
+  void writeScopedServos(JsonObject servos) const {
+    writeScopedServo(servos.createNestedObject("frontLeft"), state.servoFL);
+    writeScopedServo(servos.createNestedObject("frontRight"), state.servoFR);
+    writeScopedServo(servos.createNestedObject("rearLeft"), state.servoRL);
+    writeScopedServo(servos.createNestedObject("rearRight"), state.servoRR);
   }
 
   void loadStateDefaults() {
@@ -939,6 +955,24 @@ public:
     Serial.println("Config reset to defaults");
   }
 
+  bool resetServoSettings(const String& name, const String& requestId) {
+    RCDCCServoState* servo = nullptr;
+    if (name == "frontLeft") servo = &state.servoFL;
+    else if (name == "frontRight") servo = &state.servoFR;
+    else if (name == "rearLeft") servo = &state.servoRL;
+    else if (name == "rearRight") servo = &state.servoRR;
+    if (!servo || requestId.length() == 0 || requestId.length() > 32) return false;
+
+    servo->trimUs = DEFAULT_SERVO_TRIM_US;
+    servo->minUs = DEFAULT_SERVO_MIN_US;
+    servo->maxUs = DEFAULT_SERVO_MAX_US;
+    servo->reverse = DEFAULT_SERVO_REVERSE;
+    syncLegacyFromState();
+    lastServoResetName = name;
+    lastServoResetRequestId = requestId;
+    return true;
+  }
+
   String getConfigJSON(bool includeActiveLightingProfile = true) {
     DynamicJsonDocument doc(includeActiveLightingProfile ? 10240 : 3072);
 
@@ -1123,27 +1157,45 @@ public:
     scope.toLowerCase();
 
     if (scope == "bootstrap") {
-      DynamicJsonDocument doc(768);
+      DynamicJsonDocument doc(2048);
       doc["fw_version"] = state.system.firmwareVersion;
       doc["device_nm"] = state.system.deviceName;
       doc["config_owner"] = "app";
       doc["executor_mode"] = "kv_only";
+      doc["servo_reset_supported"] = true;
       doc["mac_wifi_sta"] = readInterfaceMac(ESP_MAC_WIFI_STA);
       doc["mac_softap"] = readInterfaceMac(ESP_MAC_WIFI_SOFTAP);
       doc["mac_ble"] = readInterfaceMac(ESP_MAC_BT);
+      writeScopedServos(doc.createNestedObject("servos"));
       String out;
       serializeJson(doc, out);
       return out;
     }
 
     if (scope == "tuning") {
-      DynamicJsonDocument doc(512);
+      DynamicJsonDocument doc(2048);
       doc["scope"] = "tuning";
       doc["fw_version"] = state.system.firmwareVersion;
       doc["config_owner"] = "app";
       doc["executor_mode"] = "kv_only";
       doc["servo_count"] = 4 + servoRegistry.auxCount;
+      writeScopedServos(doc.createNestedObject("servos"));
 
+      String out;
+      serializeJson(doc, out);
+      return out;
+    }
+
+    if (scope == "servo_reset") {
+      DynamicJsonDocument doc(512);
+      doc["request_id"] = lastServoResetRequestId;
+      doc["servo"] = lastServoResetName;
+      const RCDCCServoState* servo = nullptr;
+      if (lastServoResetName == "frontLeft") servo = &state.servoFL;
+      else if (lastServoResetName == "frontRight") servo = &state.servoFR;
+      else if (lastServoResetName == "rearLeft") servo = &state.servoRL;
+      else if (lastServoResetName == "rearRight") servo = &state.servoRR;
+      if (servo) writeScopedServo(doc.createNestedObject("settings"), *servo);
       String out;
       serializeJson(doc, out);
       return out;
