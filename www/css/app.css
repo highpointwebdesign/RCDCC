@@ -2960,10 +2960,6 @@
         #sliderReactionSpeed .range-slider__thumb[data-lower],
         #sliderBalance .range-slider__thumb[data-lower],
         #sliderSensorRate .range-slider__thumb[data-lower],
-        #sliderFrontLeftTrim .range-slider__thumb[data-lower],
-        #sliderFrontRightTrim .range-slider__thumb[data-lower],
-        #sliderRearLeftTrim .range-slider__thumb[data-lower],
-        #sliderRearRightTrim .range-slider__thumb[data-lower],
         #basicScenarioLedCount .range-slider__thumb[data-lower],
         #basicScenarioBrightness .range-slider__thumb[data-lower],
         #basicScenarioLarsonSpeed .range-slider__thumb[data-lower],
@@ -2987,10 +2983,6 @@
         #sliderReactionSpeed .range-slider__range,
         #sliderBalance .range-slider__range,
         #sliderSensorRate .range-slider__range,
-        #sliderFrontLeftTrim .range-slider__range,
-        #sliderFrontRightTrim .range-slider__range,
-        #sliderRearLeftTrim .range-slider__range,
-        #sliderRearRightTrim .range-slider__range,
         #basicScenarioLedCount .range-slider__range,
         #basicScenarioBrightness .range-slider__range,
         #basicScenarioLarsonSpeed .range-slider__range,
@@ -3284,8 +3276,8 @@
 
         .per-servo-grid {
             display: grid;
-            grid-template-columns: minmax(0, 1fr);
-            gap: 0.75rem;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.5rem;
         }
 
         #perServoSettingsCardBody[inert] {
@@ -3293,7 +3285,7 @@
         }
 
         .per-servo-panel {
-            padding: 0.75rem;
+            padding: 0.5rem;
             border: 1px solid #e5e7eb;
             border-radius: 0.75rem;
             background-color: #f9fafb;
@@ -3312,10 +3304,14 @@
         .per-servo-header {
             display: flex;
             align-items: center;
-            gap: 0.4rem;
+            gap: 0.2rem;
             font-weight: 700;
-            font-size: 0.82rem;
+            font-size: 0.75rem;
             margin-bottom: 0.1rem;
+        }
+
+        .per-servo-header .material-symbols-outlined {
+            font-size: 1.25rem;
         }
 
         .per-servo-reset {
@@ -3348,22 +3344,51 @@
         .per-servo-param-row {
             display: flex;
             align-items: center;
-            gap: 0.4rem;
+            gap: 0.2rem;
         }
 
         .per-servo-label {
             font-size: 0.72rem;
             color: var(--text-muted);
-            width: 2.2rem;
+            width: 1.75rem;
             flex-shrink: 0;
             text-align: right;
         }
 
         .per-servo-param-row .slider-stepper-control {
             flex: 1;
+            justify-content: space-between;
+            gap: 0.15rem;
+            min-width: 0;
         }
 
-        /* Tuning + Per-Servo Sliders - Labeled Thumbs */
+        .per-servo-param-row .slider-stepper-btn {
+            width: 1.75rem;
+            height: 1.75rem;
+            font-size: 1rem;
+        }
+
+        .per-servo-value {
+            min-width: 1.8rem;
+            text-align: center;
+            color: var(--text-primary);
+            font-size: 0.75rem;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+        }
+
+        @media (max-width: 350px) {
+            .per-servo-param-row {
+                display: grid;
+            }
+
+            .per-servo-label {
+                width: auto;
+                text-align: left;
+            }
+        }
+
+        /* Tuning sliders - labeled thumbs */
         #sliderRideHeight .range-slider__thumb,
         #sliderMasterFeel .range-slider__thumb,
         #sliderOmegaN .range-slider__thumb,
@@ -3376,18 +3401,6 @@
         #sliderReactionSpeed .range-slider__thumb,
         #sliderBalance .range-slider__thumb,
         #sliderSensorRate .range-slider__thumb,
-        #sliderFrontLeftTrim .range-slider__thumb,
-        #sliderFrontRightTrim .range-slider__thumb,
-        #sliderRearLeftTrim .range-slider__thumb,
-        #sliderRearRightTrim .range-slider__thumb,
-        #sliderFrontLeftMin .range-slider__thumb,
-        #sliderFrontRightMin .range-slider__thumb,
-        #sliderRearLeftMin .range-slider__thumb,
-        #sliderRearRightMin .range-slider__thumb,
-        #sliderFrontLeftMax .range-slider__thumb,
-        #sliderFrontRightMax .range-slider__thumb,
-        #sliderRearLeftMax .range-slider__thumb,
-        #sliderRearRightMax .range-slider__thumb,
         #basicScenarioLedCount .range-slider__thumb,
         #basicScenarioBrightness .range-slider__thumb,
         #basicScenarioLarsonSpeed .range-slider__thumb,
@@ -3417,18 +3430,6 @@
         #sliderReactionSpeed .range-slider__thumb[data-upper],
         #sliderBalance .range-slider__thumb[data-upper],
         #sliderSensorRate .range-slider__thumb[data-upper],
-        #sliderFrontLeftTrim .range-slider__thumb[data-upper],
-        #sliderFrontRightTrim .range-slider__thumb[data-upper],
-        #sliderRearLeftTrim .range-slider__thumb[data-upper],
-        #sliderRearRightTrim .range-slider__thumb[data-upper],
-        #sliderFrontLeftMin .range-slider__thumb[data-upper],
-        #sliderFrontRightMin .range-slider__thumb[data-upper],
-        #sliderRearLeftMin .range-slider__thumb[data-upper],
-        #sliderRearRightMin .range-slider__thumb[data-upper],
-        #sliderFrontLeftMax .range-slider__thumb[data-upper],
-        #sliderFrontRightMax .range-slider__thumb[data-upper],
-        #sliderRearLeftMax .range-slider__thumb[data-upper],
-        #sliderRearRightMax .range-slider__thumb[data-upper],
         #basicScenarioLedCount .range-slider__thumb[data-upper],
         #basicScenarioBrightness .range-slider__thumb[data-upper],
         #basicScenarioLarsonSpeed .range-slider__thumb[data-upper],
@@ -3457,40 +3458,6 @@
         #basicScenarioFxIntensity .range-slider__thumb[data-upper],
         #basicScenarioLarsonDelay .range-slider__thumb[data-upper] {
             z-index: 2;
-        }
-
-        /* Re-hide lower thumbs for single-thumb sliders (Trim, Min, Max) */
-        #sliderFrontLeftTrim .range-slider__thumb[data-lower],
-        #sliderFrontRightTrim .range-slider__thumb[data-lower],
-        #sliderRearLeftTrim .range-slider__thumb[data-lower],
-        #sliderRearRightTrim .range-slider__thumb[data-lower],
-        #sliderFrontLeftMin .range-slider__thumb[data-lower],
-        #sliderFrontRightMin .range-slider__thumb[data-lower],
-        #sliderRearLeftMin .range-slider__thumb[data-lower],
-        #sliderRearRightMin .range-slider__thumb[data-lower],
-        #sliderFrontLeftMax .range-slider__thumb[data-lower],
-        #sliderFrontRightMax .range-slider__thumb[data-lower],
-        #sliderRearLeftMax .range-slider__thumb[data-lower],
-        #sliderRearRightMax .range-slider__thumb[data-lower] {
-            width: 0 !important;
-            height: 0 !important;
-            display: none !important;
-        }
-
-        /* Make range background transparent for single-thumb sliders */
-        #sliderFrontLeftTrim .range-slider__range,
-        #sliderFrontRightTrim .range-slider__range,
-        #sliderRearLeftTrim .range-slider__range,
-        #sliderRearRightTrim .range-slider__range,
-        #sliderFrontLeftMin .range-slider__range,
-        #sliderFrontRightMin .range-slider__range,
-        #sliderRearLeftMin .range-slider__range,
-        #sliderRearRightMin .range-slider__range,
-        #sliderFrontLeftMax .range-slider__range,
-        #sliderFrontRightMax .range-slider__range,
-        #sliderRearLeftMax .range-slider__range,
-        #sliderRearRightMax .range-slider__range {
-            background: transparent !important;
         }
 
         .range-slider .range-slider__range {
@@ -3563,6 +3530,10 @@
         width: 100%;
         color: #FFF;
         font-weight: 600;
+    }
+
+    .toast-box.toast-top {
+        margin-top: max(env(safe-area-inset-top, 0px), var(--notification-safe-area-top, 0px));
     }
 
     .toast-box.toast-top.show {

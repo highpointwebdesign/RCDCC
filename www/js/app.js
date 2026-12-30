@@ -42,6 +42,8 @@ window.onerror = function (msg, url, line) {
 
 // ==================== Safe Area Insets ====================
 function applySafeAreaInsets() {
+    const isNativeAndroid = window.Capacitor?.isNativePlatform?.()
+        && window.Capacitor?.getPlatform?.() === 'android';
     // Try Visual Viewport API first (most reliable in Capacitor)
     if (window.visualViewport) {
         const top = window.visualViewport.offsetTop || 0;
@@ -49,11 +51,11 @@ function applySafeAreaInsets() {
         const viewH = window.visualViewport.height;
         const bottom = screenH - viewH - top;
         document.documentElement.style.setProperty('--sat', Math.max(top, 24) + 'px');
-        document.documentElement.style.setProperty('--sab', Math.max(bottom, 0) + 'px');
+        document.documentElement.style.setProperty('--sab', (isNativeAndroid ? 0 : Math.max(bottom, 0)) + 'px');
     } else {
         // Fallback: hardcode typical Samsung S24 Ultra values
         document.documentElement.style.setProperty('--sat', '44px');
-        document.documentElement.style.setProperty('--sab', '24px');
+        document.documentElement.style.setProperty('--sab', isNativeAndroid ? '0px' : '24px');
     }
 }
 
@@ -11666,37 +11668,15 @@ window.addEventListener('beforeunload', function(event) {
         // Flag to prevent saving while loading config
         let isLoadingTuningConfig = false;
 
-        // Store servo slider instances for later updates
-        const servoSliderInstances = {
-            frontLeft: { minElement: null, maxElement: null, trimElement: null, minInstance: null, maxInstance: null, trimInstance: null, lastMinValue: 10, lastMaxValue: 170, lastTrimValue: 0 },
-            frontRight: { minElement: null, maxElement: null, trimElement: null, minInstance: null, maxInstance: null, trimInstance: null, lastMinValue: 10, lastMaxValue: 170, lastTrimValue: 0 },
-            rearLeft: { minElement: null, maxElement: null, trimElement: null, minInstance: null, maxInstance: null, trimInstance: null, lastMinValue: 10, lastMaxValue: 170, lastTrimValue: 0 },
-            rearRight: { minElement: null, maxElement: null, trimElement: null, minInstance: null, maxInstance: null, trimInstance: null, lastMinValue: 10, lastMaxValue: 170, lastTrimValue: 0 }
-        };
+        function updateServoValueDisplay(servoName, parameter) {
+            const control = document.querySelector(`.slider-stepper-control[data-servo-${parameter}="${servoName}"]`);
+            const output = control?.querySelector('.per-servo-value');
+            if (output) output.value = Math.round(servoSliderValues[servoName][parameter]);
+        }
 
-        // Debounce timers for servo parameter saves
-        const servoSliderSaveTimers = {
-            frontLeft: { range: null, trim: null },
-            frontRight: { range: null, trim: null },
-            rearLeft: { range: null, trim: null },
-            rearRight: { range: null, trim: null }
-        };
-
-        // ==================== Servo Slider Initialization ====================
         function initServoSliders() {
-            // Helper function to update single-thumb slider label
-            function updateSingleThumbLabel(sliderId, value) {
-                const slider = document.querySelector(`#${sliderId}`);
-                if (!slider) return;
-                const thumb = slider.querySelector('.range-slider__thumb[data-upper]')
-                    || slider.querySelector('.range-slider__thumb');
-                if (thumb) thumb.textContent = Math.round(value);
-            }
-
-            // Degree → microsecond conversions (matching pushConfigPayload Phase 1 logic)
             const degToUs     = (d) => 1000 + Math.round((Number(d) || 0) / 180 * 1000);
 
-            // Phase 2: KV write helper for servo params with firmware gate
             function servoKvWrite(kvKey, kvValue, legacyServoName, legacyParam, legacyValue) {
                 const canUseKv = !!(bleManager && typeof bleManager.writeValue === 'function' && bleManager.supportsKvUpdates);
                 if (canUseKv) {
@@ -11707,221 +11687,24 @@ window.addEventListener('beforeunload', function(event) {
                 }
             }
 
-            const servoPendingSave = {
-                frontLeft: { min: false, max: false, trim: false },
-                frontRight: { min: false, max: false, trim: false },
-                rearLeft: { min: false, max: false, trim: false },
-                rearRight: { min: false, max: false, trim: false }
-            };
-
-            function commitServoSliderSave(servoName, sliderType) {
-                if (!servoPendingSave[servoName] || !servoPendingSave[servoName][sliderType]) return;
-                servoPendingSave[servoName][sliderType] = false;
-
-                if (sliderType === 'trim' && servoTrimLocked) return;
-
-                const sliderData = servoSliderInstances[servoName];
-                const values = servoSliderValues[servoName];
-                if (!sliderData || !values) return;
-
-                if (sliderType === 'min') {
-                    const nextMin = Math.round(values.min);
-                    if (nextMin === sliderData.lastMinValue) return;
-                    const minKeyMap = {
-                        frontLeft: window.RCDCC_KEYS.SERVO_FL_MIN,
-                        frontRight: window.RCDCC_KEYS.SERVO_FR_MIN,
-                        rearLeft: window.RCDCC_KEYS.SERVO_RL_MIN,
-                        rearRight: window.RCDCC_KEYS.SERVO_RR_MIN
-                    };
-                    servoKvWrite(minKeyMap[servoName], degToUs(nextMin), servoName, 'min', nextMin);
-                    sliderData.lastMinValue = nextMin;
-                    return;
-                }
-
-                if (sliderType === 'max') {
-                    const nextMax = Math.round(values.max);
-                    if (nextMax === sliderData.lastMaxValue) return;
-                    const maxKeyMap = {
-                        frontLeft: window.RCDCC_KEYS.SERVO_FL_MAX,
-                        frontRight: window.RCDCC_KEYS.SERVO_FR_MAX,
-                        rearLeft: window.RCDCC_KEYS.SERVO_RL_MAX,
-                        rearRight: window.RCDCC_KEYS.SERVO_RR_MAX
-                    };
-                    servoKvWrite(maxKeyMap[servoName], degToUs(nextMax), servoName, 'max', nextMax);
-                    sliderData.lastMaxValue = nextMax;
-                    return;
-                }
-
-                // trim
-                const trimValue = Math.round(values.trim);
-                if (trimValue === sliderData.lastTrimValue) return;
-                const trimKeyMap = {
-                    frontLeft: window.RCDCC_KEYS.SERVO_FL_TRIM,
-                    frontRight: window.RCDCC_KEYS.SERVO_FR_TRIM,
-                    rearLeft: window.RCDCC_KEYS.SERVO_RL_TRIM,
-                    rearRight: window.RCDCC_KEYS.SERVO_RR_TRIM
-                };
-                servoKvWrite(trimKeyMap[servoName], mapServoTrimDegreesToMicroseconds(trimValue), servoName, 'trim', trimValue);
-                sliderData.lastTrimValue = trimValue;
-            }
-
-            function attachServoReleaseSaveHandler(sliderElement, servoName, sliderType) {
-                if (!sliderElement) return;
-                const flag = `saveOnRelease${servoName}${sliderType}`;
-                if (sliderElement.dataset[flag] === 'true') return;
-                sliderElement.dataset[flag] = 'true';
-
-                const onRelease = () => commitServoSliderSave(servoName, sliderType);
-                sliderElement.addEventListener('pointerup', onRelease);
-                sliderElement.addEventListener('pointercancel', onRelease);
-                sliderElement.addEventListener('touchend', onRelease);
-                sliderElement.addEventListener('mouseup', onRelease);
-                sliderElement.addEventListener('keyup', onRelease);
-            }
-
-            function flushPendingServoSaves() {
-                Object.entries(servoPendingSave).forEach(([servoName, pending]) => {
-                    if (pending.min) commitServoSliderSave(servoName, 'min');
-                    if (pending.max) commitServoSliderSave(servoName, 'max');
-                    if (pending.trim) commitServoSliderSave(servoName, 'trim');
-                });
-            }
-
-            if (!window.__servoReleaseFlushBound) {
-                window.__servoReleaseFlushBound = true;
-                ['pointerup', 'pointercancel', 'touchend', 'mouseup', 'keyup'].forEach((eventName) => {
-                    document.addEventListener(eventName, flushPendingServoSaves, true);
-                });
-                window.addEventListener('pagehide', flushPendingServoSaves);
-                document.addEventListener('visibilitychange', () => {
-                    if (document.hidden) flushPendingServoSaves();
-                });
-            }
-
-            // Servo PWM units: 0-180 degrees (standard servo range)
-            const defaultMin = 0;
-            const defaultMax = 180;
-            const defaultTrim = 0;
-
-            // Initialize per-servo sliders (Trim, Min, Max) for each corner
             const servoKeys = ['frontLeft', 'frontRight', 'rearLeft', 'rearRight'];
-            const servoTrimIds = {
-                frontLeft: 'sliderFrontLeftTrim',
-                frontRight: 'sliderFrontRightTrim',
-                rearLeft: 'sliderRearLeftTrim',
-                rearRight: 'sliderRearRightTrim'
-            };
-            const servoMinIds = {
-                frontLeft: 'sliderFrontLeftMin',
-                frontRight: 'sliderFrontRightMin',
-                rearLeft: 'sliderRearLeftMin',
-                rearRight: 'sliderRearRightMin'
-            };
-            const servoMaxIds = {
-                frontLeft: 'sliderFrontLeftMax',
-                frontRight: 'sliderFrontRightMax',
-                rearLeft: 'sliderRearLeftMax',
-                rearRight: 'sliderRearRightMax'
-            };
+            const servoAbbreviations = { frontLeft: 'FL', frontRight: 'FR', rearLeft: 'RL', rearRight: 'RR' };
 
-            servoKeys.forEach(function(servoName) {
-                // Trim slider (-30 to +30)
-                const trimEl = document.querySelector(`#${servoTrimIds[servoName]}`);
-                if (trimEl) {
-                    const trimInst = rangeSlider(trimEl, {
-                        value: [-30, defaultTrim],
-                        min: -30,
-                        max: 30,
-                        step: 1,
-                        thumbsDisabled: [true, false],
-                        rangeSlideDisabled: true,
-                        onInput: function(value) {
-                            updateSingleThumbLabel(servoTrimIds[servoName], value[1]);
-                            if (!isLoadingTuningConfig && !servoTrimLocked) {
-                                servoSliderValues[servoName].trim = Math.round(value[1]);
-                                markPageDirty('servo');
-                                servoPendingSave[servoName].trim = true;
-                            }
-                            syncServoTrimStepperButtons();
-                        }
-                    });
-                    servoSliderInstances[servoName].trimElement = trimEl;
-                    servoSliderInstances[servoName].trimInstance = trimInst;
-                    bindSliderInteractionStep(trimEl, trimInst, servoTrimButtonStep);
-                    updateSingleThumbLabel(servoTrimIds[servoName], defaultTrim);
-                    attachServoReleaseSaveHandler(trimEl, servoName, 'trim');
-                }
+            function setServoParameter(servoName, parameter, value) {
+                if (!servoSettingsAvailable || rcdccConfigurationLocked || isLoadingTuningConfig) return;
+                if (parameter === 'trim' && servoTrimLocked) return;
+                const current = servoSliderValues[servoName][parameter];
+                if (current === value) return;
 
-                // Min slider (0 to 180)
-                const minEl = document.querySelector(`#${servoMinIds[servoName]}`);
-                if (minEl) {
-                    const minInst = rangeSlider(minEl, {
-                        value: [0, defaultMin],
-                        min: 0,
-                        max: 180,
-                        step: 1,
-                        thumbsDisabled: [true, false],
-                        rangeSlideDisabled: true,
-                        onInput: function(value) {
-                            const rawValue = Math.round(value[1]);
-                            let normalizedMin = normalizeServoMinStepperValue(servoName, rawValue);
-                            if (normalizedMin !== rawValue && Number(minEl.querySelector('input[type="range"]').step) === servoEpaButtonStep) {
-                                normalizedMin = Math.floor(normalizedMin / servoEpaButtonStep) * servoEpaButtonStep;
-                            }
-                            if (normalizedMin !== rawValue) {
-                                minInst.value([0, normalizedMin]);
-                            }
-                            updateSingleThumbLabel(servoMinIds[servoName], normalizedMin);
-                            if (!isLoadingTuningConfig) {
-                                servoSliderValues[servoName].min = normalizedMin;
-                                markPageDirty('servo');
-                                servoPendingSave[servoName].min = true;
-                            }
-                            syncServoMinMaxStepperButtons();
-                        }
-                    });
-                    servoSliderInstances[servoName].minElement = minEl;
-                    servoSliderInstances[servoName].minInstance = minInst;
-                    bindSliderInteractionStep(minEl, minInst, servoEpaButtonStep);
-                    updateSingleThumbLabel(servoMinIds[servoName], defaultMin);
-                    attachServoReleaseSaveHandler(minEl, servoName, 'min');
-                }
-
-                // Max slider (0 to 180)
-                const maxEl = document.querySelector(`#${servoMaxIds[servoName]}`);
-                if (maxEl) {
-                    const maxInst = rangeSlider(maxEl, {
-                        value: [0, defaultMax],
-                        min: 0,
-                        max: 180,
-                        step: 1,
-                        thumbsDisabled: [true, false],
-                        rangeSlideDisabled: true,
-                        onInput: function(value) {
-                            const rawValue = Math.round(value[1]);
-                            let normalizedMax = normalizeServoMaxStepperValue(servoName, rawValue);
-                            if (normalizedMax !== rawValue && Number(maxEl.querySelector('input[type="range"]').step) === servoEpaButtonStep) {
-                                normalizedMax = Math.ceil(normalizedMax / servoEpaButtonStep) * servoEpaButtonStep;
-                            }
-                            if (normalizedMax !== rawValue) {
-                                maxInst.value([0, normalizedMax]);
-                            }
-                            updateSingleThumbLabel(servoMaxIds[servoName], normalizedMax);
-                            if (!isLoadingTuningConfig) {
-                                servoSliderValues[servoName].max = normalizedMax;
-                                markPageDirty('servo');
-                                servoPendingSave[servoName].max = true;
-                            }
-                            syncServoMinMaxStepperButtons();
-                        }
-                    });
-                    servoSliderInstances[servoName].maxElement = maxEl;
-                    servoSliderInstances[servoName].maxInstance = maxInst;
-                    bindSliderInteractionStep(maxEl, maxInst, servoEpaButtonStep);
-                    updateSingleThumbLabel(servoMaxIds[servoName], defaultMax);
-                    attachServoReleaseSaveHandler(maxEl, servoName, 'max');
-                }
-            });
+                servoSliderValues[servoName][parameter] = value;
+                updateServoValueDisplay(servoName, parameter);
+                markPageDirty('servo');
+                const key = window.RCDCC_KEYS[`SERVO_${servoAbbreviations[servoName]}_${parameter.toUpperCase()}`];
+                const wireValue = parameter === 'trim' ? mapServoTrimDegreesToMicroseconds(value) : degToUs(value);
+                servoKvWrite(key, wireValue, servoName, parameter, value);
+                syncServoTrimStepperButtons();
+                syncServoMinMaxStepperButtons();
+            }
 
             // Invert toggle handlers
             const invertAbbrevMap = { frontLeft: 'FL', frontRight: 'FR', rearLeft: 'RL', rearRight: 'RR' };
@@ -11971,10 +11754,6 @@ window.addEventListener('beforeunload', function(event) {
                     panel.inert = true;
                     syncServoResetButtons();
                     updateDirtyUI('system', isPageDirty('system'));
-                    Object.keys(servoPendingSave[servoName]).forEach(param => {
-                        servoPendingSave[servoName][param] = false;
-                    });
-
                     let resetSent = false;
                     try {
                         await bleManager.sendSystemCommand('reset_servo', { servo: servoName, request_id: requestId });
@@ -12007,30 +11786,6 @@ window.addEventListener('beforeunload', function(event) {
                 });
             });
 
-            function setServoTrimSliderElementValue(servoName, newValue) {
-                const sliderData = servoSliderInstances[servoName];
-                if (!sliderData || !sliderData.trimInstance || !sliderData.trimElement) return;
-                const normalizedValue = normalizeServoTrimStepperValue(servoName, newValue);
-                sliderData.trimInstance.value([-30, normalizedValue]);
-                sliderData.trimElement.dispatchEvent(new Event('input', { bubbles: true }));
-            }
-
-            function setServoMinSliderElementValue(servoName, newValue) {
-                const sliderData = servoSliderInstances[servoName];
-                if (!sliderData || !sliderData.minInstance || !sliderData.minElement) return;
-                const clamped = normalizeServoMinStepperValue(servoName, newValue);
-                sliderData.minInstance.value([0, clamped]);
-                sliderData.minElement.dispatchEvent(new Event('input', { bubbles: true }));
-            }
-
-            function setServoMaxSliderElementValue(servoName, newValue) {
-                const sliderData = servoSliderInstances[servoName];
-                if (!sliderData || !sliderData.maxInstance || !sliderData.maxElement) return;
-                const clamped = normalizeServoMaxStepperValue(servoName, newValue);
-                sliderData.maxInstance.value([0, clamped]);
-                sliderData.maxElement.dispatchEvent(new Event('input', { bubbles: true }));
-            }
-
             function bindServoTrimStepperButtons() {
                 document.querySelectorAll('.slider-stepper-control[data-servo-trim]').forEach(control => {
                     if (control.dataset.bound === 'true') return;
@@ -12046,9 +11801,7 @@ window.addEventListener('beforeunload', function(event) {
                             const current = normalizeServoTrimStepperValue(servoName, servoSliderValues?.[servoName]?.trim);
                             const nextValue = normalizeServoTrimStepperValue(servoName, current + (Number(button.dataset.direction) || 0) * servoTrimButtonStep);
                             if (nextValue === current) return;
-                            setServoTrimSliderElementValue(servoName, nextValue);
-                            commitServoSliderSave(servoName, 'trim');
-                            syncServoTrimStepperButtons();
+                            setServoParameter(servoName, 'trim', nextValue);
                         });
                     });
                 });
@@ -12068,9 +11821,7 @@ window.addEventListener('beforeunload', function(event) {
                             const current = Math.round(servoSliderValues?.[servoName]?.min ?? config.min);
                             const nextValue = normalizeServoMinStepperValue(servoName, current + (Number(button.dataset.direction) || 0) * servoEpaButtonStep);
                             if (nextValue === current) return;
-                            setServoMinSliderElementValue(servoName, nextValue);
-                            commitServoSliderSave(servoName, 'min');
-                            syncServoMinMaxStepperButtons();
+                            setServoParameter(servoName, 'min', nextValue);
                         });
                     });
                 });
@@ -12088,9 +11839,7 @@ window.addEventListener('beforeunload', function(event) {
                             const current = Math.round(servoSliderValues?.[servoName]?.max ?? config.max);
                             const nextValue = normalizeServoMaxStepperValue(servoName, current + (Number(button.dataset.direction) || 0) * servoEpaButtonStep);
                             if (nextValue === current) return;
-                            setServoMaxSliderElementValue(servoName, nextValue);
-                            commitServoSliderSave(servoName, 'max');
-                            syncServoMinMaxStepperButtons();
+                            setServoParameter(servoName, 'max', nextValue);
                         });
                     });
                 });
@@ -12101,11 +11850,6 @@ window.addEventListener('beforeunload', function(event) {
             bindServoMinMaxStepperButtons();
             syncServoMinMaxStepperButtons();
 
-            // Force layout recalculation to render slider colors correctly
-            setTimeout(() => {
-                document.body.offsetHeight; // Trigger reflow
-                window.dispatchEvent(new Event('resize'));
-            }, 50);
         }
 
         // Track current values of servo sliders
@@ -12265,7 +12009,7 @@ window.addEventListener('beforeunload', function(event) {
                     const direction = Number(button.dataset.direction) || 0;
                     const atMin = direction < 0 && current <= config.min;
                     const atMax = direction > 0 && current >= config.max;
-                    button.disabled = !!servoTrimLocked || atMin || atMax;
+                    button.disabled = !servoSettingsAvailable || rcdccConfigurationLocked || !!servoTrimLocked || atMin || atMax;
                 });
             });
         }
@@ -12280,7 +12024,8 @@ window.addEventListener('beforeunload', function(event) {
                 const maxAllowed = Math.max(config.min, Math.min(config.max, currentMax - 1));
                 control.querySelectorAll('.slider-stepper-btn').forEach(button => {
                     const direction = Number(button.dataset.direction) || 0;
-                    button.disabled = (direction < 0 && current <= config.min) || (direction > 0 && current >= maxAllowed);
+                    button.disabled = !servoSettingsAvailable || rcdccConfigurationLocked
+                        || (direction < 0 && current <= config.min) || (direction > 0 && current >= maxAllowed);
                 });
             });
             document.querySelectorAll('.slider-stepper-control[data-servo-max]').forEach(control => {
@@ -12292,7 +12037,8 @@ window.addEventListener('beforeunload', function(event) {
                 const minAllowed = Math.min(config.max, Math.max(config.min, currentMin + 1));
                 control.querySelectorAll('.slider-stepper-btn').forEach(button => {
                     const direction = Number(button.dataset.direction) || 0;
-                    button.disabled = (direction < 0 && current <= minAllowed) || (direction > 0 && current >= config.max);
+                    button.disabled = !servoSettingsAvailable || rcdccConfigurationLocked
+                        || (direction < 0 && current <= minAllowed) || (direction > 0 && current >= config.max);
                 });
             });
         }
@@ -12483,12 +12229,6 @@ window.addEventListener('beforeunload', function(event) {
                 servoSliderValues[servoName].max = maxValue;
                 servoSliderValues[servoName].trim = servoConfig.trim !== undefined ? servoConfig.trim : 0;
 
-                const sliderData = servoSliderInstances[servoName];
-                if (!sliderData) {
-                    console.warn(`No slider data for servo: ${servoName}`);
-                    continue;
-                }
-
                 // Update Invert toggle — prefer live config, fall back to localStorage
                 const abbrevMap = { frontLeft: 'FL', frontRight: 'FR', rearLeft: 'RL', rearRight: 'RR' };
                 const abbrev = abbrevMap[servoName];
@@ -12511,40 +12251,7 @@ window.addEventListener('beforeunload', function(event) {
                     }
                 }
 
-                // Update min slider
-                if (sliderData.minInstance) {
-                    sliderData.minInstance.value([0, minValue]);
-                    sliderData.lastMinValue = Math.round(minValue);
-                    if (sliderData.minElement) {
-                        const minThumb = sliderData.minElement.querySelector('.range-slider__thumb[data-upper]')
-                            || sliderData.minElement.querySelector('.range-slider__thumb');
-                        if (minThumb) minThumb.textContent = Math.round(minValue);
-                    }
-                }
-
-                // Update max slider
-                if (sliderData.maxInstance) {
-                    sliderData.maxInstance.value([0, maxValue]);
-                    sliderData.lastMaxValue = Math.round(maxValue);
-                    if (sliderData.maxElement) {
-                        const maxThumb = sliderData.maxElement.querySelector('.range-slider__thumb[data-upper]')
-                            || sliderData.maxElement.querySelector('.range-slider__thumb');
-                        if (maxThumb) maxThumb.textContent = Math.round(maxValue);
-                    }
-                }
-
-                // Update trim slider
-                if (sliderData.trimInstance) {
-                    const trimValue = servoConfig.trim !== undefined ? servoConfig.trim : 0;
-                    console.log(`Setting ${servoName} trim to ${trimValue}`);
-                    sliderData.trimInstance.value([-30, trimValue]);
-                    sliderData.lastTrimValue = Math.round(trimValue);
-                    if (sliderData.trimElement) {
-                        const trimThumb = sliderData.trimElement.querySelector('.range-slider__thumb[data-upper]')
-                            || sliderData.trimElement.querySelector('.range-slider__thumb');
-                        if (trimThumb) trimThumb.textContent = Math.round(trimValue);
-                    }
-                }
+                ['trim', 'min', 'max'].forEach(parameter => updateServoValueDisplay(servoName, parameter));
             }
 
             syncServoTrimStepperButtons();
@@ -12725,6 +12432,8 @@ window.addEventListener('beforeunload', function(event) {
             const message = document.getElementById('perServoSettingsUnavailable');
             if (body) body.inert = !available;
             if (message) message.hidden = available;
+            syncServoTrimStepperButtons();
+            syncServoMinMaxStepperButtons();
             syncServoResetButtons();
             updateDirtyUI('system', isPageDirty('system'));
         }
@@ -12753,6 +12462,11 @@ window.addEventListener('beforeunload', function(event) {
             if (orientationSelect) {
                 orientationSelect.disabled = rcdccConfigurationLocked;
             }
+            card?.querySelectorAll('.per-servo-invert-row input').forEach(input => {
+                input.disabled = rcdccConfigurationLocked;
+            });
+            syncServoTrimStepperButtons();
+            syncServoMinMaxStepperButtons();
             syncServoResetButtons();
             updateDirtyUI('system', isPageDirty('system'));
         }
