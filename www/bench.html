@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="dark">
+    <title>RCDCC Prototype Bench</title>
+    <link rel="stylesheet" href="css/bootstrap.min.css">
+    <style>
+        body { background: #111; color: #fff; padding: 1rem; }
+        main { max-width: 650px; margin: auto; }
+        h1 { border-bottom: 3px solid #f9c21b; padding-bottom: .6rem; }
+        .panel { background: #242424; border-radius: .5rem; padding: 1rem; margin: 1rem 0; }
+        .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+        .servo { border-top: 1px solid #555; padding: .8rem 0; }
+        .servo h3 { font-size: 1.1rem; }
+        button { min-height: 44px; }
+        #message { min-height: 1.5em; overflow-wrap: anywhere; }
+        .warning { color: #ffe08a; }
+    </style>
+</head>
+<body>
+<main>
+    <h1>Prototype Bench</h1>
+    <p class="warning"><strong>Bench only:</strong> Disconnect all linkages before arming. All four servos may move when armed. The angle limits do not guarantee clearance.</p>
+    <div class="panel">
+        <p>Connection: <strong id="connection">Disconnected</strong><br>
+        Sensor: <strong id="sensor">Unknown</strong><br>
+        Settings storage: <strong id="storage">Unknown</strong><br>
+        Servos: <strong id="armed">Unknown</strong></p>
+        <div class="actions">
+            <button id="connect" class="btn btn-warning">Connect</button>
+            <button id="disconnect" class="btn btn-danger" disabled>Disconnect / Stop</button>
+            <a id="back" class="btn btn-outline-light" href="index.html">Back to app</a>
+        </div>
+        <p id="message" class="mt-3 mb-0" role="status" aria-live="polite"></p>
+    </div>
+    <div class="panel">
+        <h2>Servo controls</h2>
+        <p>Keep the chassis level and still for calibration. Disarming turns signals off; it does not hold the servos.</p>
+        <div class="actions">
+            <button id="calibrate" class="btn btn-outline-light" disabled>Calibrate</button>
+            <button id="arm" class="btn btn-warning" disabled>Arm all</button>
+            <button id="disarm" class="btn btn-outline-danger" disabled>Disarm</button>
+        </div>
+        <p class="mt-3 mb-0">Each test moves one servo 30° from center for 1.5 seconds, then returns to reactive control. The other servos center during the test.</p>
+        <div id="servos"></div>
+        <p class="mb-0">Inversion changes are saved on the ESP32 and can only be made while disarmed.</p>
+    </div>
+</main>
+<script src="js/bench-client.js"></script>
+<script src="js/bench.js"></script>
+</body>
+</html>
