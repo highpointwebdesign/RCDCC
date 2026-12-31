@@ -152,6 +152,22 @@ window.addEventListener('beforeunload', function(event) {
             return !!(bleManager && bleManager.getConnectionStatus && bleManager.getConnectionStatus());
         }
 
+        window.enterPrototypeMode = function() {
+            if (isBleConnected() || bleManager?.isConnecting || autoReconnectInFlight || bleSyncInProgress) {
+                toast.error('Disconnect the legacy vehicle and wait for connection activity to finish first.');
+                return;
+            }
+            manualBleDisconnect = true;
+            stopAutoReconnect();
+            window.prototypeModeActive = true;
+            document.body.classList.add('prototype-mode');
+        };
+
+        window.exitPrototypeMode = function() {
+            window.prototypeModeActive = false;
+            document.body.classList.remove('prototype-mode');
+        };
+
         function getGarageVehicleNameById(deviceId) {
             try {
                 const vehicles = JSON.parse(localStorage.getItem(GARAGE_STORAGE_KEY) || '[]');
@@ -1304,7 +1320,7 @@ window.addEventListener('beforeunload', function(event) {
 
         async function attemptAutoReconnect(source = 'timer') {
             if (!bleManager || !bleManager.connectToKnownDevice) return false;
-            if (!hasEverBleConnection || manualBleDisconnect || autoReconnectInFlight || isBleConnected() || document.hidden || !navigator.onLine) {
+            if (window.prototypeModeActive || !hasEverBleConnection || manualBleDisconnect || autoReconnectInFlight || isBleConnected() || document.hidden || !navigator.onLine) {
                 return false;
             }
 
@@ -1373,7 +1389,7 @@ window.addEventListener('beforeunload', function(event) {
         }
 
         function startAutoReconnect(reason = 'disconnect') {
-            if (!bleManager || manualBleDisconnect) return;
+            if (window.prototypeModeActive || !bleManager || manualBleDisconnect) return;
             if (!hasEverBleConnection) return;
             if (autoReconnectTimeout || autoReconnectInFlight) return;
 
@@ -4569,6 +4585,14 @@ window.addEventListener('beforeunload', function(event) {
         // Helper function to navigate to a section
         async function navigateToSection(sectionId, options = {}) {
             const requestedSection = String(sectionId || 'dashboard');
+            if (window.prototypeModeActive) {
+                const targetSection = requestedSection === 'tuning' ? 'tuning' : 'dashboard';
+                document.querySelectorAll('.page-section').forEach(s => s.classList.remove('active'));
+                document.getElementById(targetSection).classList.add('active');
+                syncFooterNavActiveState(targetSection);
+                window.scrollTo(0, 0);
+                return;
+            }
             const requiresBle = VEHICLE_CONNECTION_REQUIRED_SECTIONS.includes(requestedSection);
             if (requiresBle && !isBleConnected() && options.toastOnVehicleRedirect === true) {
                 toast.info(options.vehicleRedirectMessage || 'Please connect to a vehicle first.');

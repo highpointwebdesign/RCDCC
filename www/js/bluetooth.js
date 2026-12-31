@@ -228,10 +228,12 @@ class BluetoothManager {
     }
 
     _isRcdccDeviceName(name) {
-        return String(name || '').toUpperCase().startsWith('RCDCC');
+        const upperName = String(name || '').toUpperCase();
+        return upperName.startsWith('RCDCC') && !upperName.startsWith('RCDCC-BENCH-');
     }
 
     async connect() {
+        if (window.prototypeModeActive) throw new Error('Legacy connections are unavailable in prototype mode.');
         if (this.isConnecting) {
             return this.connectPromise || false;
         }
@@ -250,7 +252,7 @@ class BluetoothManager {
 
             // Extra safety in case a platform picker ignores the prefix filter.
             if (!this._isRcdccDeviceName(device.name)) {
-                throw new Error('Selected device is not an RCDCC unit');
+                throw new Error('Select a legacy RCDCC unit, not a prototype.');
             }
 
             await this._connectToDeviceId(ble, device.deviceId, device.name || 'RCDCC');
@@ -269,6 +271,7 @@ class BluetoothManager {
     }
 
     async connectToKnownDevice() {
+        if (window.prototypeModeActive) throw new Error('Legacy connections are unavailable in prototype mode.');
         if (this.isConnected) return true;
         if (this.isConnecting) {
             return this.connectPromise || false;

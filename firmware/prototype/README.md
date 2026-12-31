@@ -1,9 +1,11 @@
 # Reactive suspension bench prototype
 
 This is a separate firmware build. It does not replace the existing firmware or
-write its saved settings. In the Android app, use **Open Prototype Bench
-Controls** on the dashboard for this firmware; the existing screens use the
-original firmware protocol.
+write its saved settings. In the Android app, choose **Open Prototype Controls**
+on the dashboard. Connection, calibration and arming are on the prototype
+dashboard; Drive Mode, inversion and servo tests are on Tuning. Disconnect before
+returning to the legacy app. Garage and the other legacy screens are not
+connected to the prototype yet.
 
 Build from the repository root:
 
@@ -50,7 +52,7 @@ respond to tilt above 79.
 ## BLE protocol
 
 The advertised name is `RCDCC-Bench-` followed by a device-specific suffix.
-The prototype has its own service so the existing app will not control it.
+The prototype has its own service, separate from the legacy app protocol.
 
 | Purpose | UUID | Properties |
 | --- | --- | --- |

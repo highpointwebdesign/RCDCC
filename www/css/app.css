@@ -41,6 +41,36 @@
             max-width: 1400px;
             margin: 0 auto;
         }
+
+        .prototype-only { display: none; }
+        body.prototype-mode .prototype-only { display: block; }
+        body.prototype-mode .legacy-only,
+        body.prototype-mode .header-actions,
+        body.prototype-mode #vehicleQuickNav,
+        body.prototype-mode #nav-garage,
+        body.prototype-mode #nav-lights,
+        body.prototype-mode #nav-fpv,
+        body.prototype-mode #nav-settings { display: none; }
+        .prototype-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+        .prototype-mode .servo { border-top: 1px solid #555; padding: .8rem 0; }
+        .prototype-mode .servo h3 { font-size: 1.1rem; }
+        .prototype-mode .servo .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+        .prototype-mode #message, .prototype-mode #tuningMessage { overflow-wrap: anywhere; }
+        .prototype-mode #tuningMessage { color: var(--text-primary); }
+        .prototype-mode .btn-outline-light {
+            --bs-btn-color: #212529;
+            --bs-btn-border-color: #212529;
+            --bs-btn-hover-color: #fff;
+            --bs-btn-hover-bg: #212529;
+            --bs-btn-hover-border-color: #212529;
+            --bs-btn-focus-shadow-rgb: 33, 37, 41;
+            --bs-btn-active-color: #fff;
+            --bs-btn-active-bg: #212529;
+            --bs-btn-active-border-color: #212529;
+            --bs-btn-disabled-color: #212529;
+            --bs-btn-disabled-border-color: #212529;
+            --bs-btn-disabled-opacity: .75;
+        }
         
         /* Header */
         .dashboard-header {

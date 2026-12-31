@@ -67,7 +67,40 @@
         <!-- Dashboard Section -->
         <section id="dashboard" class="page-section active">
             <h2 class="section-title">Dashboard</h2>
-            <p><a class="btn btn-warning" href="bench.html">Open Prototype Bench Controls</a></p>
+            <div class="legacy-only">
+                <p><button type="button" class="btn btn-warning" onclick="enterPrototypeMode()">Open Prototype Controls</button></p>
+            </div>
+            <div class="prototype-only">
+                <div class="card mb-3">
+                    <div class="card-header card-header-dark">Prototype Connection</div>
+                    <div class="card-body">
+                        <p>Prototype firmware only. Garage and other legacy features are not connected to this mode yet.</p>
+                        <p>All four servos may move when armed. Disarming turns signals off; it does not hold the servos. Command limits do not guarantee clearance.</p>
+                        <p>Connection: <strong id="connection">Disconnected</strong><br>
+                        Sensor: <strong id="sensor">Unknown</strong><br>
+                        Settings storage: <strong id="storage">Unknown</strong><br>
+                        Servos: <strong id="armed">Unknown</strong></p>
+                        <div class="prototype-actions">
+                            <button id="connect" type="button" class="btn btn-warning">Connect</button>
+                            <button id="disconnect" type="button" class="btn btn-danger" disabled>Disconnect / Stop</button>
+                            <button id="back" type="button" class="btn btn-outline-light">Return to legacy app</button>
+                        </div>
+                        <p id="message" class="mt-3 mb-0" role="status" aria-live="polite"></p>
+                    </div>
+                </div>
+                <div class="card mb-3">
+                    <div class="card-header card-header-dark">Servo Controls</div>
+                    <div class="card-body">
+                        <p>Keep the chassis level and still for calibration.</p>
+                        <div class="prototype-actions">
+                            <button id="calibrate" type="button" class="btn btn-outline-light" disabled>Calibrate</button>
+                            <button id="arm" type="button" class="btn btn-warning" disabled>Arm all</button>
+                            <button id="disarm" type="button" class="btn btn-outline-danger" disabled>Disarm</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        <div class="legacy-only">
         <!-- Main Metrics Grid -->
         <div class="row g-3">
 
@@ -350,6 +383,7 @@
                 </div>
             </div>
 
+        </div>
         </div>
         </section>
 
@@ -649,6 +683,34 @@
 
         <!-- Tuning Section -->
         <section id="tuning" class="page-section">
+            <div class="prototype-only">
+                <h2 class="section-title">Tuning</h2>
+                <p id="tuningMessage" role="status" aria-live="polite"></p>
+                <div class="card mb-3">
+                    <div class="card-header card-header-dark">Drive Mode</div>
+                    <div class="card-body">
+                        <p>Current setting: <strong id="driveCurrent">Unknown</strong><br>
+                        Saved setting: <strong id="driveSaved">Unknown</strong></p>
+                        <label for="driveValue" class="form-label">Selected setting: <output id="driveSelected">50</output></label>
+                        <input id="driveValue" class="form-range" type="range" min="0" max="100" step="1" value="50" disabled>
+                        <div class="d-flex justify-content-between"><span>0: gentler</span><span>100: stronger</span></div>
+                        <div class="prototype-actions mt-3">
+                            <button id="driveApply" type="button" class="btn btn-warning" disabled>Apply Drive Mode</button>
+                            <button id="driveSave" type="button" class="btn btn-outline-light" disabled>Save current setting</button>
+                        </div>
+                        <p class="mt-3 mb-0">Save while disarmed to restore the setting after restart. Without a saved setting, it starts at 50. 0 still reacts. Higher settings can respond faster, move farther, and oscillate more. Front-to-back tuning reaches its maximum around 79; side-to-side keeps changing through 100. Applying while armed may move the horns.</p>
+                    </div>
+                </div>
+                <div class="card mb-3">
+                    <div class="card-header card-header-dark">Per-Servo Setup</div>
+                    <div class="card-body">
+                        <p>Each test moves one servo 30° from center for 1.5 seconds, then returns to reactive control. The other servos center during the test.</p>
+                        <div id="servos"></div>
+                        <p class="mb-0">Inversion changes are saved on the ESP32 and can only be made while disarmed.</p>
+                    </div>
+                </div>
+            </div>
+            <div class="legacy-only">
             <div class="section-title-row">
                 <div class="d-flex align-items-center justify-content-between w-100 gap-2">
                     <h2 class="section-title">Tuning</h2>
@@ -1535,6 +1597,7 @@
                     </div>
                 </div>
 
+            </div>
             </div>
         </section>
 
@@ -2537,5 +2600,7 @@
     <script src="js/garage.js"></script>
     
         <script src="js/app.js"></script>
+    <script src="js/bench-client.js"></script>
+    <script src="js/bench.js"></script>
 </body>
 </html>

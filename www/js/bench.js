@@ -1,5 +1,6 @@
 'use strict';
 
+(() => {
 const $ = id => document.getElementById(id);
 let client = null;
 let status = null;
@@ -42,6 +43,7 @@ function render() {
     const leavingBlocked = connected || connecting || !!(client && client.closing);
     $('back').classList.toggle('disabled', leavingBlocked);
     $('back').setAttribute('aria-disabled', String(leavingBlocked));
+    if ($('back').tagName === 'BUTTON') $('back').disabled = leavingBlocked;
     $('connection').textContent = connecting ? 'Connecting' : connected ? 'Connected' : 'Disconnected';
     $('sensor').textContent = status ? status.sensor : 'Unknown';
     $('storage').textContent = status ? status.storage : 'Unknown';
@@ -75,6 +77,8 @@ function render() {
 
 function message(text) {
     $('message').textContent = text;
+    const tuningMessage = $('tuningMessage');
+    if (tuningMessage) tuningMessage.textContent = text;
 }
 
 async function run(command, fields) {
@@ -146,7 +150,12 @@ $('driveValue').addEventListener('input', () => {
 $('driveApply').addEventListener('click', () => run('drive', { value: Number($('driveValue').value) }));
 $('driveSave').addEventListener('click', () => run('save_drive', { value: status.drive }));
 $('back').addEventListener('click', event => {
-    if ((client && (client.deviceId || client.closing)) || connecting) event.preventDefault();
+    if ((client && (client.deviceId || client.closing)) || connecting) {
+        event.preventDefault();
+    } else if (window.exitPrototypeMode) {
+        event.preventDefault();
+        window.exitPrototypeMode();
+    }
 });
 document.addEventListener('visibilitychange', () => {
     if (document.hidden && client && client.deviceId) {
@@ -154,3 +163,4 @@ document.addEventListener('visibilitychange', () => {
     }
 });
 render();
+})();
