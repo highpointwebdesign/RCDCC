@@ -9,6 +9,7 @@ class BenchClient {
         this.commandUuid = '4fafc203-1fb5-459e-8fcc-c5c9c331914b';
         this.statusUuid = '4fafc204-1fb5-459e-8fcc-c5c9c331914b';
         this.deviceId = null;
+        this.deviceName = null;
         this.pending = null;
         this.listeners = [];
         this.nextId = 0;
@@ -19,9 +20,9 @@ class BenchClient {
         this.watchdog = null;
     }
 
-    async connect() {
+    async connect(savedDevice = null) {
         await this.ble.initialize();
-        const device = await this.ble.requestDevice({
+        const device = savedDevice || await this.ble.requestDevice({
             namePrefix: 'RCDCC-Bench-',
             optionalServices: [this.service]
         });
@@ -29,6 +30,7 @@ class BenchClient {
             throw new Error('Select an RCDCC-Bench device.');
         }
         this.deviceId = device.deviceId;
+        this.deviceName = device.name;
         const deviceId = this.deviceId;
         const checkConnection = () => {
             if (this.deviceId !== deviceId) throw new Error('Connection was stopped.');

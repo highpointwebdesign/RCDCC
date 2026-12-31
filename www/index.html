@@ -74,7 +74,7 @@
                 <div class="card mb-3">
                     <div class="card-header card-header-dark">Prototype Connection</div>
                     <div class="card-body">
-                        <p>Prototype firmware only. Garage and other legacy features are not connected to this mode yet.</p>
+                        <p>Prototype firmware only. Other legacy features are not connected to this mode.</p>
                         <p>All four servos may move when armed. Disarming turns signals off; it does not hold the servos. Command limits do not guarantee clearance.</p>
                         <p>Connection: <strong id="connection">Disconnected</strong><br>
                         Sensor: <strong id="sensor">Unknown</strong><br>
@@ -2082,7 +2082,18 @@
             <div class="section-title-row">
                 <h2 class="section-title">Garage</h2>
             </div>
-            <div class="row g-3">
+            <div class="prototype-only">
+                <div class="card">
+                    <div class="card-header card-header-dark">Prototype Boards</div>
+                    <div class="card-body">
+                        <p>Connect a prototype board from Dashboard to add it here. Names are saved on this device; settings stay on each board.</p>
+                        <p>Prototype boards are separate from legacy Garage backups.</p>
+                        <p id="prototypeGarageMessage" role="status" aria-live="polite"></p>
+                        <div id="prototypeGarageList"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="row g-3 legacy-only">
                 <div class="col-12 col-md-6">
                     <div class="card">
                         <div class="card-header d-flex align-items-center justify-content-between" style="background-color: black; color: white;">

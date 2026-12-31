@@ -7,6 +7,9 @@ let status = null;
 let busy = false;
 let connecting = false;
 let driveDirty = false;
+let remembered = false;
+let garageRenderKey = null;
+const garageStorageKey = 'rcdcc_prototype_boards_v1';
 
 const corners = ['Front Left', 'Front Right', 'Rear Left', 'Rear Right'];
 corners.forEach((name, corner) => {
@@ -73,12 +76,125 @@ function render() {
             status && status.storage === 'ready' ? (status.inverted[corner] ? 'Inverted' : 'Normal') : 'Unknown'
         }`;
     });
+    renderGarage();
 }
 
 function message(text) {
     $('message').textContent = text;
     const tuningMessage = $('tuningMessage');
     if (tuningMessage) tuningMessage.textContent = text;
+    const garageMessage = $('prototypeGarageMessage');
+    if (garageMessage) garageMessage.textContent = text;
+}
+
+function getBoards() {
+    const raw = window.localStorage.getItem(garageStorageKey);
+    if (raw === null) return [];
+    const boards = JSON.parse(raw);
+    if (!Array.isArray(boards) || boards.some(board => !board ||
+        typeof board.id !== 'string' || !board.id ||
+        typeof board.bleName !== 'string' || !board.bleName.startsWith('RCDCC-Bench-') ||
+        typeof board.name !== 'string' || !board.name.trim())) {
+        throw new Error('Invalid prototype Garage data.');
+    }
+    return boards;
+}
+
+function saveBoards(boards) {
+    window.localStorage.setItem(garageStorageKey, JSON.stringify(boards));
+    garageRenderKey = null;
+}
+
+function garageError(error) {
+    console.error('Prototype Garage error:', error);
+    message(`Prototype Garage: ${error.message}`);
+}
+
+function rememberBoard() {
+    if (!$('prototypeGarageList') || remembered || !client || !client.ready ||
+        !client.hasInitialStatus || !client.deviceId) return;
+    remembered = true;
+    try {
+        const boards = getBoards();
+        if (!boards.some(board => board.id === client.deviceId)) {
+            boards.push({ id: client.deviceId, bleName: client.deviceName, name: client.deviceName });
+            saveBoards(boards);
+        }
+    } catch (error) {
+        garageError(error);
+    }
+}
+
+function renderGarage() {
+    const list = $('prototypeGarageList');
+    if (!list) return;
+    try {
+        const boards = getBoards();
+        const unavailable = connecting || !!(client && (client.deviceId || client.closing));
+        const key = JSON.stringify([boards, unavailable, client && client.deviceId]);
+        if (key === garageRenderKey) return;
+        garageRenderKey = key;
+        list.replaceChildren();
+        if (!boards.length) {
+            list.textContent = 'No prototype boards saved yet.';
+            return;
+        }
+        boards.forEach(board => {
+            const card = document.createElement('div');
+            card.className = 'border rounded p-3 mb-3';
+            const label = document.createElement('label');
+            label.className = 'form-label';
+            label.textContent = `Board name (${board.bleName})`;
+            const input = document.createElement('input');
+            input.className = 'form-control mb-2';
+            input.maxLength = 40;
+            input.value = board.name;
+            label.appendChild(input);
+            card.appendChild(label);
+            const actions = document.createElement('div');
+            actions.className = 'prototype-actions';
+            const addButton = (text, handler, disabled = false) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'btn btn-outline-light';
+                button.textContent = text;
+                button.disabled = disabled;
+                button.addEventListener('click', handler);
+                actions.appendChild(button);
+            };
+            addButton(client && client.deviceId === board.id ? 'Connected' : 'Connect',
+                () => connect({ deviceId: board.id, name: board.bleName }), unavailable);
+            addButton('Save name', () => {
+                const name = input.value.trim();
+                if (!name) {
+                    message('Enter a board name.');
+                    return;
+                }
+                try {
+                    const current = getBoards();
+                    const existing = current.find(item => item.id === board.id);
+                    if (!existing) throw new Error('Board is no longer in Garage.');
+                    existing.name = name;
+                    saveBoards(current);
+                    message('Board name saved on this device.');
+                    renderGarage();
+                } catch (error) { garageError(error); }
+            });
+            addButton('Remove', () => {
+                if (!window.confirm(`Remove ${board.name} from prototype Garage? Board settings will not change.`)) return;
+                try {
+                    saveBoards(getBoards().filter(item => item.id !== board.id));
+                    message('Board removed from prototype Garage.');
+                    renderGarage();
+                } catch (error) { garageError(error); }
+            });
+            card.appendChild(actions);
+            list.appendChild(card);
+        });
+    } catch (error) {
+        garageRenderKey = null;
+        garageError(error);
+    }
 }
 
 async function run(command, fields) {
@@ -104,16 +220,18 @@ async function run(command, fields) {
     }
 }
 
-$('connect').addEventListener('click', async () => {
+async function connect(savedDevice = null) {
     const ble = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BluetoothLe;
     if (!ble) {
         message('Bluetooth is available in the Android app, not this browser.');
         return;
     }
     connecting = true;
+    remembered = false;
     message('');
     client = new BenchClient(ble, value => {
         status = value;
+        rememberBoard();
         if (value.storage === 'fault') {
             message('Settings storage error. Arming is disabled; restart the ESP32 and check the connection.');
         }
@@ -129,7 +247,8 @@ $('connect').addEventListener('click', async () => {
     });
     render();
     try {
-        await client.connect();
+        await client.connect(savedDevice);
+        rememberBoard();
     } catch (error) {
         status = null;
         message(`Connection failed: ${error.message}`);
@@ -137,7 +256,8 @@ $('connect').addEventListener('click', async () => {
         connecting = false;
         render();
     }
-});
+}
+$('connect').addEventListener('click', () => connect());
 
 $('disconnect').addEventListener('click', () => client.stop());
 $('calibrate').addEventListener('click', () => run('calibrate'));

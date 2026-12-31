@@ -47,7 +47,6 @@
         body.prototype-mode .legacy-only,
         body.prototype-mode .header-actions,
         body.prototype-mode #vehicleQuickNav,
-        body.prototype-mode #nav-garage,
         body.prototype-mode #nav-lights,
         body.prototype-mode #nav-fpv,
         body.prototype-mode #nav-settings { display: none; }

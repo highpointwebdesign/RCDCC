@@ -85,6 +85,26 @@ test('rejects a connection with an insufficient MTU', async () => {
     assert.equal(client.ready, false);
 });
 
+test('reconnects to a saved prototype board without scanning or writing commands', async () => {
+    const ble = fakeBle();
+    ble.requestDevice = async () => { throw new Error('Unexpected scan'); };
+    let connectedId;
+    ble.connect = async ({ deviceId }) => { connectedId = deviceId; };
+    const client = new BenchClient(ble, () => {}, () => {});
+    await client.connect({ deviceId: 'saved-board', name: 'RCDCC-Bench-ABCDEF' });
+    assert.equal(connectedId, 'saved-board');
+    assert.equal(client.deviceName, 'RCDCC-Bench-ABCDEF');
+    assert.deepEqual(ble.writes, []);
+    await client.stop();
+});
+
+test('rejects a saved device that is not a prototype board', async () => {
+    const ble = fakeBle();
+    const client = new BenchClient(ble, () => {}, () => {});
+    await assert.rejects(client.connect({ deviceId: 'legacy', name: 'RCDCC-legacy' }), /Select an RCDCC-Bench/);
+    assert.equal(client.deviceId, null);
+});
+
 test('disconnects and reports write failures', async () => {
     const ble = fakeBle();
     ble.write = async () => { throw new Error('write failed'); };

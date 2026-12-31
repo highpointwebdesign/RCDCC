@@ -4,8 +4,10 @@ This is a separate firmware build. It does not replace the existing firmware or
 write its saved settings. In the Android app, choose **Open Prototype Controls**
 on the dashboard. Connection, calibration and arming are on the prototype
 dashboard; Drive Mode, inversion and servo tests are on Tuning. Disconnect before
-returning to the legacy app. Garage and the other legacy screens are not
-connected to the prototype yet.
+returning to the legacy app. Prototype Garage remembers successfully connected
+boards on the app device and supports local names, removal, and reconnection.
+It is separate from the legacy Garage and its backups; it does not transfer
+board settings. Other legacy screens are not connected to the prototype.
 
 Build from the repository root:
 

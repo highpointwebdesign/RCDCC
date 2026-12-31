@@ -98,8 +98,8 @@ window.addEventListener('beforeunload', function(event) {
         // ==================== Version Configuration ====================
         // Keep this value human-readable for the About screen.
         // `node build-version.js` refreshes these constants from package.json before builds.
-        const APP_VERSION = '1.1.703';
-        const BUILD_DATE = '2026-04-10';
+        const APP_VERSION = '1.1.704';
+        const BUILD_DATE = '2026-12-31';
         
         // BLE manager is optional and only available when bluetooth.js is loaded.
         const bleManager = window.BluetoothManager ? new window.BluetoothManager() : null;
@@ -4586,7 +4586,7 @@ window.addEventListener('beforeunload', function(event) {
         async function navigateToSection(sectionId, options = {}) {
             const requestedSection = String(sectionId || 'dashboard');
             if (window.prototypeModeActive) {
-                const targetSection = requestedSection === 'tuning' ? 'tuning' : 'dashboard';
+                const targetSection = ['garage', 'tuning'].includes(requestedSection) ? requestedSection : 'dashboard';
                 document.querySelectorAll('.page-section').forEach(s => s.classList.remove('active'));
                 document.getElementById(targetSection).classList.add('active');
                 syncFooterNavActiveState(targetSection);
