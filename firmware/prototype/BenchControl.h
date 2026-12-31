@@ -77,6 +77,7 @@ public:
 
   bool armed() const { return armed_; }
   bool testing() const { return testing_; }
+  unsigned int driveMode() const { return controller_.getDriveMode(); }
   const ImuTracker& imu() const { return imu_; }
   StatusLed statusLed() const {
     if (imu_.state() == ImuTracker::State::Fault) return StatusLed::Fast;

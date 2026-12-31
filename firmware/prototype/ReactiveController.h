@@ -22,6 +22,8 @@ public:
     driveMode = value > 100 ? 100 : value;
   }
 
+  unsigned int getDriveMode() const { return driveMode; }
+
   bool setInverted(std::size_t corner, bool inverted) {
     if (corner >= 4) return false;
     reversed[corner] = inverted;
@@ -39,7 +41,12 @@ public:
     const float damping = 0.55f - 0.45f * t;
     const float gain = 0.8f + 2.6f * t;
 
-    step(frontDown * gain, omega, damping, dt, frontPosition, frontVelocity);
+    const float frontT = std::fmin(1.0f, t * (95.0f / 75.0f));
+    const float frontOmega = 2.0f + 7.5f * frontT;
+    const float frontDamping = 0.55f - 0.45f * frontT;
+    const float frontGain = 0.8f + 2.6f * frontT;
+
+    step(frontDown * frontGain, frontOmega, frontDamping, dt, frontPosition, frontVelocity);
     step(rightDown * gain, omega, damping, dt, rightPosition, rightVelocity);
     return true;
   }

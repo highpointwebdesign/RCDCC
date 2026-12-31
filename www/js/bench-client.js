@@ -91,10 +91,13 @@ class BenchClient {
             const status = JSON.parse(new TextDecoder().decode(bytes));
             if (!['ready', 'calibrating', 'fault'].includes(status.sensor) ||
                 typeof status.armed !== 'boolean' || typeof status.testing !== 'boolean' ||
+                !Number.isInteger(status.drive) || status.drive < 0 || status.drive > 100 ||
                 !['ready', 'fault'].includes(status.storage) ||
                 (status.storage === 'ready' &&
-                    (!Array.isArray(status.inverted) || status.inverted.length !== 4 ||
+                    (!Number.isInteger(status.savedDrive) || status.savedDrive < -1 || status.savedDrive > 100 ||
+                    !Array.isArray(status.inverted) || status.inverted.length !== 4 ||
                     !status.inverted.every(value => typeof value === 'boolean'))) ||
+                (status.storage === 'fault' && status.savedDrive !== null) ||
                 !Number.isInteger(status.id) || typeof status.result !== 'string') {
                 throw new Error('Incomplete prototype status.');
             }

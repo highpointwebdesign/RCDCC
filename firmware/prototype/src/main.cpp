@@ -11,6 +11,7 @@
 #include <cstring>
 
 #include "../BenchControl.h"
+#include "../DriveSettings.h"
 #include "../InversionSettings.h"
 #include "../Protocol.h"
 
@@ -42,32 +43,43 @@ public:
       Serial.printf("Inversion storage open failed: %s\n", esp_err_to_name(error));
       return prototype::SettingsRead::Error;
     }
-    error = nvs_get_u8(handle_, "inversions", &value);
+    return read("inversions", value);
+  }
+
+  bool save(uint8_t value) { return write("inversions", value); }
+  prototype::SettingsRead loadDrive(uint8_t& value) { return read("drive", value); }
+  bool saveDrive(uint8_t value) { return write("drive", value); }
+
+private:
+  prototype::SettingsRead read(const char* key, uint8_t& value) {
+    if (!handle_) return prototype::SettingsRead::Error;
+    const esp_err_t error = nvs_get_u8(handle_, key, &value);
     if (error == ESP_ERR_NVS_NOT_FOUND) return prototype::SettingsRead::Missing;
     if (error != ESP_OK) {
-      Serial.printf("Inversion storage read failed: %s\n", esp_err_to_name(error));
+      Serial.printf("Settings storage read failed for %s: %s\n", key, esp_err_to_name(error));
       return prototype::SettingsRead::Error;
     }
     return prototype::SettingsRead::Ok;
   }
 
-  bool save(uint8_t value) {
-    esp_err_t error = nvs_set_u8(handle_, "inversions", value);
+  bool write(const char* key, uint8_t value) {
+    if (!handle_) return false;
+    esp_err_t error = nvs_set_u8(handle_, key, value);
     if (error == ESP_OK) error = nvs_commit(handle_);
     if (error != ESP_OK) {
-      Serial.printf("Inversion storage write failed: %s\n", esp_err_to_name(error));
+      Serial.printf("Settings storage write failed for %s: %s\n", key, esp_err_to_name(error));
       return false;
     }
     return true;
   }
 
-private:
   nvs_handle_t handle_ = 0;
 };
 
 prototype::BenchControl control;
 InversionStorage inversionStorage;
 prototype::InversionSettings<InversionStorage> inversions(inversionStorage);
+prototype::DriveSettings<InversionStorage> savedDrive(inversionStorage);
 QueueHandle_t commandQueue = nullptr;
 BLECharacteristic* statusCharacteristic = nullptr;
 portMUX_TYPE connectionMux = portMUX_INITIALIZER_UNLOCKED;
@@ -82,6 +94,8 @@ uint32_t lastSampleMs = 0;
 uint32_t lastStatusMs = 0;
 long lastCommandId = -1;
 const char* lastResult = "boot";
+
+bool storageReady() { return inversions.ready() && savedDrive.ready(); }
 
 void setStatusLed(prototype::StatusLed status) {
   if (statusLedFailed || (statusLedAttached && status == currentStatusLed)) return;
@@ -220,13 +234,17 @@ void sendStatus() {
   if (!statusCharacteristic) return;
   JsonDocument doc;
   doc["sensor"] = sensorState();
-  doc["progress"] = control.imu().progress();
+  if (!control.armed()) doc["progress"] = control.imu().progress();
   doc["armed"] = control.armed();
   doc["testing"] = control.testing();
-  doc["storage"] = inversions.ready() ? "ready" : "fault";
-  if (inversions.ready()) {
+  doc["drive"] = control.driveMode();
+  doc["storage"] = storageReady() ? "ready" : "fault";
+  if (storageReady()) {
+    doc["savedDrive"] = savedDrive.saved();
     JsonArray inverted = doc["inverted"].to<JsonArray>();
     for (unsigned int i = 0; i < 4; ++i) inverted.add(inversions.inverted(i));
+  } else {
+    doc["savedDrive"] = nullptr;
   }
   doc["front"] = roundf(control.imu().frontDown() * 10.0f) / 10.0f;
   doc["right"] = roundf(control.imu().rightDown() * 10.0f) / 10.0f;
@@ -326,7 +344,7 @@ const char* execute(const prototype::Command& command) {
     case CommandType::Arm:
       if (!connectionActive()) return "disconnected";
       if (control.armed()) return "already_armed";
-      if (!inversions.ready()) return "storage_error";
+      if (!storageReady()) return "storage_error";
       if (!control.arm()) return "sensor_not_ready";
       if (!enablePwm()) {
         disarm();
@@ -338,10 +356,16 @@ const char* execute(const prototype::Command& command) {
       return "ok";
     case CommandType::Invert:
       if (control.armed()) return "disarm_first";
+      if (!storageReady()) return "storage_error";
       if (!inversions.set(command.corner, command.flag)) return "storage_error";
       return control.invert(command.corner, command.flag) ? "ok" : "invalid_invert";
     case CommandType::Drive:
       return control.drive(command.value) ? "ok" : "invalid_drive";
+    case CommandType::SaveDrive:
+      if (control.armed()) return "disarm_first";
+      if (!storageReady()) return "storage_error";
+      if (control.driveMode() != command.value) return "drive_changed";
+      return savedDrive.save(command.value) ? "ok" : "storage_error";
     case CommandType::Test:
       return control.test(command.corner, command.flag, millis()) ? "ok" : "not_armed";
   }
@@ -437,6 +461,11 @@ void setup() {
     for (unsigned int i = 0; i < 4; ++i) control.invert(i, inversions.inverted(i));
   } else {
     Serial.println("Inversion storage unavailable or invalid; arming disabled");
+  }
+  if (!savedDrive.load()) {
+    Serial.println("Drive Mode storage unavailable or invalid; arming disabled");
+  } else if (savedDrive.saved() >= 0) {
+    control.drive(static_cast<unsigned int>(savedDrive.saved()));
   }
   commandQueue = xQueueCreate(16, sizeof(QueuedCommand));
   if (!commandQueue) {

@@ -1,4 +1,5 @@
 #include "../BenchControl.h"
+#include "../DriveSettings.h"
 #include "../InversionSettings.h"
 
 #include <cassert>
@@ -28,6 +29,54 @@ struct FakeStorage {
     return true;
   }
 };
+
+struct FakeDriveStorage {
+  prototype::SettingsRead result = prototype::SettingsRead::Missing;
+  uint8_t value = 0;
+  bool failWrite = false;
+  int writes = 0;
+
+  prototype::SettingsRead loadDrive(uint8_t& output) {
+    output = value;
+    return result;
+  }
+  bool saveDrive(uint8_t input) {
+    ++writes;
+    if (failWrite) return false;
+    value = input;
+    result = prototype::SettingsRead::Ok;
+    return true;
+  }
+};
+
+static void testDriveStorage() {
+  FakeDriveStorage storage;
+  prototype::DriveSettings<FakeDriveStorage> settings(storage);
+  assert(settings.load() && settings.saved() == -1);
+  assert(settings.save(75) && settings.saved() == 75);
+  assert(settings.save(75) && storage.writes == 1);
+  assert(!settings.save(101) && settings.ready());
+
+  prototype::DriveSettings<FakeDriveStorage> restarted(storage);
+  assert(restarted.load() && restarted.saved() == 75);
+  assert(restarted.save(0));
+  prototype::DriveSettings<FakeDriveStorage> zero(storage);
+  assert(zero.load() && zero.saved() == 0);
+  assert(zero.save(100));
+  prototype::DriveSettings<FakeDriveStorage> maximum(storage);
+  assert(maximum.load() && maximum.saved() == 100);
+
+  storage.failWrite = true;
+  assert(!maximum.save(75) && !maximum.ready());
+  assert(!maximum.save(50));
+  storage.result = prototype::SettingsRead::Error;
+  prototype::DriveSettings<FakeDriveStorage> failedRead(storage);
+  assert(!failedRead.load());
+  storage.result = prototype::SettingsRead::Ok;
+  storage.value = 101;
+  prototype::DriveSettings<FakeDriveStorage> corrupt(storage);
+  assert(!corrupt.load());
+}
 
 static void testInversionStorage() {
   FakeStorage storage;
@@ -82,6 +131,7 @@ static float output(const BenchControl& control, unsigned int corner) {
 
 int main() {
   testInversionStorage();
+  testDriveStorage();
   BenchControl control;
   float angle = 0;
   assert(!control.arm());
@@ -129,6 +179,13 @@ int main() {
   assert(control.invert(0, true));
   assert(!control.invert(4, true));
   assert(!control.drive(101));
+  assert(control.driveMode() == 50);
+  assert(control.drive(0));
+  assert(control.driveMode() == 0);
+  assert(!control.drive(101));
+  assert(control.driveMode() == 0);
+  assert(control.drive(100));
+  assert(control.driveMode() == 100);
   assert(control.arm());
   assert(control.test(0, true, 0xfffffff0U));
   assert(output(control, 0) == 60.0f);

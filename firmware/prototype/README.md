@@ -33,10 +33,19 @@ uses the fast flash. The LED assumes an active-high onboard connection.
 Use this firmware only on the bench with linkages disconnected. The prototype
 does not detect binding, and the 45–135 degree command range is not proof of
 mechanical clearance. Verify each horn's direction and use Invert as needed.
-Servo inversion is saved in a separate prototype NVS namespace. Drive mode and
-calibration are held in memory and reset on restart. If inversion storage cannot
-be read or written, arming is disabled and the app reports a storage fault.
+Servo inversion and explicitly saved Drive Mode use a separate prototype NVS
+namespace. Calibration resets on restart. If settings storage cannot be read or
+written, arming is disabled and the app reports a storage fault.
 BLE connections are not authenticated; use it in a controlled area.
+
+The bench screen can adjust Drive Mode from 0 to 100. At 0 the suspension still
+reacts; higher settings increase response speed and gain and reduce damping.
+Changes apply while armed and can move the horns. Save the current setting while
+disarmed to restore it after restart; otherwise the initial setting is 50. As a
+bench-tuning experiment, front-to-back response at 75 uses
+the previous 95 speed, damping, and gain. Front-to-back tuning reaches its
+maximum around 79; side-to-side continues to change up to 100. The horns still
+respond to tilt above 79.
 
 ## BLE protocol
 
@@ -60,18 +69,22 @@ a successful GATT write alone does not mean the command succeeded.
 {"id":3,"command":"disarm"}
 {"id":4,"command":"invert","corner":0,"value":true}
 {"id":5,"command":"drive","value":50}
+{"id":7,"command":"save_drive","value":50}
 {"id":6,"command":"test","corner":0,"direction":"lower"}
 ```
 
 Corners 0–3 are front-left, front-right, rear-left, and rear-right. Invert is
-only accepted while disarmed. Drive accepts 0–100. Test accepts `lower` or
+only accepted while disarmed. Drive accepts 0–100. `save_drive` requires the
+servos to be disarmed and its value to match the currently applied Drive Mode.
+Test accepts `lower` or
 `raise` while armed: it commands the selected horn 30 degrees from center,
 centers the others for 1.5 seconds, then resumes reactive control. The default
 rotation directions assume increasing servo angle turns the horn clockwise when
 viewed from the horn side; verify this with the actual servos.
 
 Status reports `sensor` (`calibrating`, `ready`, or `fault`), calibration
-`progress` out of 50, `armed`, `testing`, front-down and right-down tilt
+`progress` out of 50 while disarmed, `armed`, `testing`, `drive`, the saved
+setting (`savedDrive`, -1 if none, null on storage fault), front-down and right-down tilt
 (`front`, `right`), storage state (`storage`), saved inversion settings
 (`inverted`, when storage is ready), and the last command `id` and `result`. Asynchronous errors
 use an `id` of -1. While armed it also

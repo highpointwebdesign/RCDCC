@@ -5,6 +5,7 @@ let client = null;
 let status = null;
 let busy = false;
 let connecting = false;
+let driveDirty = false;
 
 const corners = ['Front Left', 'Front Right', 'Rear Left', 'Rear Right'];
 corners.forEach((name, corner) => {
@@ -45,6 +46,17 @@ function render() {
     $('sensor').textContent = status ? status.sensor : 'Unknown';
     $('storage').textContent = status ? status.storage : 'Unknown';
     $('armed').textContent = status ? (status.armed ? 'Armed' : 'Disarmed') : 'Unknown';
+    $('driveCurrent').textContent = status ? String(status.drive) : 'Unknown';
+    $('driveSaved').textContent = !status || status.storage !== 'ready' ? 'Unknown' :
+        status.savedDrive === -1 ? 'Not saved' : String(status.savedDrive);
+    if (status && !driveDirty) $('driveValue').value = String(status.drive);
+    $('driveSelected').textContent = $('driveValue').value;
+    $('driveValue').disabled = !connected || busy || !status;
+    $('driveApply').disabled = !connected || busy || !status ||
+        status.testing || Number($('driveValue').value) === status.drive;
+    $('driveSave').disabled = !connected || busy || !status || status.armed ||
+        status.storage !== 'ready' || status.drive === status.savedDrive ||
+        Number($('driveValue').value) !== status.drive;
     $('calibrate').disabled = !connected || busy || !status;
     $('arm').disabled = !connected || busy || !status || status.sensor !== 'ready' ||
         status.storage !== 'ready' || status.armed;
@@ -69,8 +81,17 @@ async function run(command, fields) {
     busy = true;
     render();
     try {
-        await client.send(command, fields);
-        message(command === 'invert' ? 'Inversion setting saved.' : '');
+        const reply = await client.send(command, fields);
+        if (command === 'drive' && reply.drive !== fields.value) {
+            throw new Error('ESP32 reported a different Drive Mode value.');
+        }
+        if (command === 'save_drive' && reply.savedDrive !== fields.value) {
+            throw new Error('ESP32 did not confirm the saved Drive Mode value.');
+        }
+        if (command === 'drive') driveDirty = false;
+        message(command === 'invert' ? 'Inversion setting saved.' :
+            command === 'drive' ? 'Drive Mode applied.' :
+            command === 'save_drive' ? 'Drive Mode saved.' : '');
     } catch (error) {
         message(error.message);
     } finally {
@@ -98,6 +119,7 @@ $('connect').addEventListener('click', async () => {
         render();
     }, reason => {
         status = null;
+        driveDirty = false;
         message(reason);
         render();
     });
@@ -117,6 +139,12 @@ $('disconnect').addEventListener('click', () => client.stop());
 $('calibrate').addEventListener('click', () => run('calibrate'));
 $('arm').addEventListener('click', () => run('arm'));
 $('disarm').addEventListener('click', () => run('disarm'));
+$('driveValue').addEventListener('input', () => {
+    driveDirty = true;
+    render();
+});
+$('driveApply').addEventListener('click', () => run('drive', { value: Number($('driveValue').value) }));
+$('driveSave').addEventListener('click', () => run('save_drive', { value: status.drive }));
 $('back').addEventListener('click', event => {
     if ((client && (client.deviceId || client.closing)) || connecting) event.preventDefault();
 });

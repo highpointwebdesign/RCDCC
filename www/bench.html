@@ -36,6 +36,17 @@
         <p id="message" class="mt-3 mb-0" role="status" aria-live="polite"></p>
     </div>
     <div class="panel">
+        <h2>Drive Mode</h2>
+        <p>Current setting: <strong id="driveCurrent">Unknown</strong><br>
+        Saved setting: <strong id="driveSaved">Unknown</strong></p>
+        <label for="driveValue" class="form-label">Selected setting: <output id="driveSelected">50</output></label>
+        <input id="driveValue" class="form-range" type="range" min="0" max="100" step="1" value="50" disabled>
+        <div class="d-flex justify-content-between"><span>0: gentler</span><span>100: stronger</span></div>
+        <button id="driveApply" class="btn btn-warning mt-3" disabled>Apply Drive Mode</button>
+        <button id="driveSave" class="btn btn-outline-light mt-3" disabled>Save current setting</button>
+        <p class="mt-3 mb-0">Apply changes the current response; save it while disarmed to restore it after restart. Without a saved setting, it starts at 50. 0 still reacts. Higher settings can respond faster, move farther, and oscillate more. Front-to-back tuning reaches its maximum around 79; side-to-side keeps changing through 100. Applying a change while armed may move the horns.</p>
+    </div>
+    <div class="panel">
         <h2>Servo controls</h2>
         <p>Keep the chassis level and still for calibration. Disarming turns signals off; it does not hold the servos.</p>
         <div class="actions">
