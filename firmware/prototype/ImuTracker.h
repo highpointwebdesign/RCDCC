@@ -18,12 +18,12 @@ struct ImuSample {
 class ImuTracker {
 public:
   enum class State { Calibrating, Ready, Fault };
-  static constexpr unsigned int calibrationSamples = 50;
+  static constexpr unsigned int calibrationSamples = 100;
 
   void calibrate() {
     state_ = State::Calibrating;
     count_ = 0;
-    sumRoll_ = sumPitch_ = sumGyroForward_ = sumGyroRight_ = 0.0f;
+    sumRoll_ = sumPitch_ = 0.0f;
     minRoll_ = minPitch_ = 1000.0f;
     maxRoll_ = maxPitch_ = -1000.0f;
   }
@@ -42,8 +42,6 @@ public:
 
     const float forward = -s.ay;
     const float right = s.ax;
-    const float gyroForward = -s.gy;
-    const float gyroRight = s.gx;
     const float roll = std::atan2(right, s.az) * 57.2957795f;
     const float pitch = std::atan2(forward, std::sqrt(right * right + s.az * s.az)) * 57.2957795f;
 
@@ -64,25 +62,18 @@ public:
       }
       sumRoll_ += roll;
       sumPitch_ += pitch;
-      sumGyroForward_ += gyroForward;
-      sumGyroRight_ += gyroRight;
       if (++count_ == calibrationSamples) {
         rollReference_ = roll_ = sumRoll_ / count_;
         pitchReference_ = pitch_ = sumPitch_ / count_;
-        gyroForwardBias_ = sumGyroForward_ / count_;
-        gyroRightBias_ = sumGyroRight_ / count_;
         state_ = State::Ready;
       }
       return true;
     }
 
-    const float alpha = std::exp(-dt / 0.78f);
-    roll_ = alpha * (roll_ + (gyroForward - gyroForwardBias_) * dt) + (1.0f - alpha) * roll;
-    pitch_ = alpha * (pitch_ - (gyroRight - gyroRightBias_) * dt) + (1.0f - alpha) * pitch;
-    if (!std::isfinite(roll_) || !std::isfinite(pitch_)) {
-      fault();
-      return false;
-    }
+    // The raw accelerometer angle, so pushes, braking and cornering move the
+    // suspension as well as tilt. The motion model does the smoothing.
+    roll_ = roll;
+    pitch_ = pitch;
     return true;
   }
 
@@ -90,11 +81,9 @@ private:
   State state_ = State::Fault;
   unsigned int count_ = 0;
   float sumRoll_ = 0.0f, sumPitch_ = 0.0f;
-  float sumGyroForward_ = 0.0f, sumGyroRight_ = 0.0f;
   float minRoll_ = 0.0f, maxRoll_ = 0.0f, minPitch_ = 0.0f, maxPitch_ = 0.0f;
   float roll_ = 0.0f, pitch_ = 0.0f;
   float rollReference_ = 0.0f, pitchReference_ = 0.0f;
-  float gyroForwardBias_ = 0.0f, gyroRightBias_ = 0.0f;
 
   static bool valid(const ImuSample& s, float dt) {
     if (!std::isfinite(s.ax) || !std::isfinite(s.ay) || !std::isfinite(s.az) ||

@@ -11,9 +11,10 @@
 #include <cstring>
 
 #include "../BenchControl.h"
-#include "../DriveSettings.h"
 #include "../InversionSettings.h"
+#include "../ModelSettings.h"
 #include "../Protocol.h"
+#include "../RideSettings.h"
 
 namespace {
 
@@ -27,7 +28,7 @@ constexpr ledc_channel_t statusLedChannel = LEDC_CHANNEL_4;
 constexpr ledc_timer_t statusLedTimer = LEDC_TIMER_2;
 constexpr ledc_mode_t statusLedMode = LEDC_HIGH_SPEED_MODE;
 constexpr uint8_t statusLedResolution = 18;
-constexpr uint32_t sampleIntervalMs = 40;
+constexpr uint32_t sampleIntervalMs = 20;
 constexpr uint32_t statusIntervalMs = 200;
 constexpr size_t commandCapacity = 192;
 
@@ -47,8 +48,50 @@ public:
   }
 
   bool save(uint8_t value) { return write("inversions", value); }
-  prototype::SettingsRead loadDrive(uint8_t& value) { return read("drive", value); }
-  bool saveDrive(uint8_t value) { return write("drive", value); }
+
+  prototype::SettingsRead loadModel(uint64_t& value) {
+    if (!handle_) return prototype::SettingsRead::Error;
+    const esp_err_t error = nvs_get_u64(handle_, "dials", &value);
+    if (error == ESP_ERR_NVS_NOT_FOUND) return prototype::SettingsRead::Missing;
+    if (error != ESP_OK) {
+      Serial.printf("Settings storage read failed for model: %s\n", esp_err_to_name(error));
+      return prototype::SettingsRead::Error;
+    }
+    return prototype::SettingsRead::Ok;
+  }
+
+  bool saveModel(uint64_t value) {
+    if (!handle_) return false;
+    esp_err_t error = nvs_set_u64(handle_, "dials", value);
+    if (error == ESP_OK) error = nvs_commit(handle_);
+    if (error != ESP_OK) {
+      Serial.printf("Settings storage write failed for model: %s\n", esp_err_to_name(error));
+      return false;
+    }
+    return true;
+  }
+
+  prototype::SettingsRead loadRide(uint32_t& value) {
+    if (!handle_) return prototype::SettingsRead::Error;
+    const esp_err_t error = nvs_get_u32(handle_, "ride", &value);
+    if (error == ESP_ERR_NVS_NOT_FOUND) return prototype::SettingsRead::Missing;
+    if (error != ESP_OK) {
+      Serial.printf("Settings storage read failed for ride: %s\n", esp_err_to_name(error));
+      return prototype::SettingsRead::Error;
+    }
+    return prototype::SettingsRead::Ok;
+  }
+
+  bool saveRide(uint32_t value) {
+    if (!handle_) return false;
+    esp_err_t error = nvs_set_u32(handle_, "ride", value);
+    if (error == ESP_OK) error = nvs_commit(handle_);
+    if (error != ESP_OK) {
+      Serial.printf("Settings storage write failed for ride: %s\n", esp_err_to_name(error));
+      return false;
+    }
+    return true;
+  }
 
 private:
   prototype::SettingsRead read(const char* key, uint8_t& value) {
@@ -79,7 +122,8 @@ private:
 prototype::BenchControl control;
 InversionStorage inversionStorage;
 prototype::InversionSettings<InversionStorage> inversions(inversionStorage);
-prototype::DriveSettings<InversionStorage> savedDrive(inversionStorage);
+prototype::ModelSettings<InversionStorage> savedModel(inversionStorage);
+prototype::RideSettings<InversionStorage> savedRide(inversionStorage);
 QueueHandle_t commandQueue = nullptr;
 BLECharacteristic* statusCharacteristic = nullptr;
 portMUX_TYPE connectionMux = portMUX_INITIALIZER_UNLOCKED;
@@ -95,7 +139,16 @@ uint32_t lastStatusMs = 0;
 long lastCommandId = -1;
 const char* lastResult = "boot";
 
-bool storageReady() { return inversions.ready() && savedDrive.ready(); }
+bool storageReady() {
+  return inversions.ready() && savedModel.ready() && savedRide.ready();
+}
+
+prototype::Ride currentRide() {
+  prototype::Ride ride;
+  ride.height = control.rideHeight();
+  for (unsigned int i = 0; i < 4; ++i) ride.trim[i] = control.trim(i);
+  return ride;
+}
 
 void setStatusLed(prototype::StatusLed status) {
   if (statusLedFailed || (statusLedAttached && status == currentStatusLed)) return;
@@ -161,7 +214,7 @@ void disarm() {
 }
 
 uint32_t angleToDuty(float angle) {
-  const float bounded = constrain(angle, 45.0f, 135.0f);
+  const float bounded = constrain(angle, 0.0f, 180.0f);
   const float microseconds = 1000.0f + bounded * (1000.0f / 180.0f);
   return static_cast<uint32_t>(lroundf(microseconds * 65535.0f / 20000.0f));
 }
@@ -237,15 +290,23 @@ void sendStatus() {
   if (!control.armed()) doc["progress"] = control.imu().progress();
   doc["armed"] = control.armed();
   doc["testing"] = control.testing();
-  doc["drive"] = control.driveMode();
+  JsonArray model = doc["model"].to<JsonArray>();
+  model.add(control.model().feel);
+  model.add(control.model().speed);
+  model.add(control.model().decay);
+  model.add(control.model().amount);
+  model.add(control.model().range);
+  model.add(control.model().balance);
+  doc["modelSaved"] = storageReady() && savedModel.matches(control.model());
   doc["storage"] = storageReady() ? "ready" : "fault";
   if (storageReady()) {
-    doc["savedDrive"] = savedDrive.saved();
     JsonArray inverted = doc["inverted"].to<JsonArray>();
     for (unsigned int i = 0; i < 4; ++i) inverted.add(inversions.inverted(i));
-  } else {
-    doc["savedDrive"] = nullptr;
   }
+  doc["ride"] = control.rideHeight();
+  JsonArray trim = doc["trim"].to<JsonArray>();
+  for (unsigned int i = 0; i < 4; ++i) trim.add(control.trim(i));
+  doc["rideSaved"] = storageReady() && savedRide.matches(currentRide());
   doc["front"] = roundf(control.imu().frontDown() * 10.0f) / 10.0f;
   doc["right"] = roundf(control.imu().rightDown() * 10.0f) / 10.0f;
   doc["id"] = lastCommandId;
@@ -311,7 +372,7 @@ void startBluetooth() {
   char name[24];
   snprintf(name, sizeof(name), "RCDCC-Bench-%06lX", static_cast<unsigned long>((mac >> 24) & 0xffffff));
   BLEDevice::init(name);
-  BLEDevice::setMTU(247);
+  BLEDevice::setMTU(517);
   BLEServer* server = BLEDevice::createServer();
   server->setCallbacks(new ConnectionCallbacks());
   BLEService* service = server->createService(BLEUUID(serviceUuid), 8);
@@ -360,12 +421,19 @@ const char* execute(const prototype::Command& command) {
       if (!inversions.set(command.corner, command.flag)) return "storage_error";
       return control.invert(command.corner, command.flag) ? "ok" : "invalid_invert";
     case CommandType::Drive:
-      return control.drive(command.value) ? "ok" : "invalid_drive";
+      return control.model(command.model) ? "ok" : "invalid_drive";
     case CommandType::SaveDrive:
       if (control.armed()) return "disarm_first";
       if (!storageReady()) return "storage_error";
-      if (control.driveMode() != command.value) return "drive_changed";
-      return savedDrive.save(command.value) ? "ok" : "storage_error";
+      return savedModel.save(control.model()) ? "ok" : "storage_error";
+    case CommandType::Height:
+      return control.rideHeight(command.value) ? "ok" : "invalid_height";
+    case CommandType::Trim:
+      return control.trim(command.corner, command.trim) ? "ok" : "invalid_trim";
+    case CommandType::SaveRide:
+      if (control.armed()) return "disarm_first";
+      if (!storageReady()) return "storage_error";
+      return savedRide.save(currentRide()) ? "ok" : "storage_error";
     case CommandType::Test:
       return control.test(command.corner, command.flag, millis()) ? "ok" : "not_armed";
   }
@@ -424,7 +492,7 @@ void updateSensor(uint32_t now) {
   }
   lastSampleMs = now;
   prototype::ImuSample sample;
-  if (!readSensor(sample) || !control.sample(sample, elapsed > 100 ? 0.04f : elapsed / 1000.0f, now)) {
+  if (!readSensor(sample) || !control.sample(sample, elapsed > 100 ? sampleIntervalMs / 1000.0f : elapsed / 1000.0f, now)) {
     control.sensorFault();
     disablePwm();
     lastCommandId = -1;
@@ -462,10 +530,16 @@ void setup() {
   } else {
     Serial.println("Inversion storage unavailable or invalid; arming disabled");
   }
-  if (!savedDrive.load()) {
+  if (savedModel.load()) {
+    control.model(savedModel.saved());
+  } else {
     Serial.println("Drive Mode storage unavailable or invalid; arming disabled");
-  } else if (savedDrive.saved() >= 0) {
-    control.drive(static_cast<unsigned int>(savedDrive.saved()));
+  }
+  if (savedRide.load()) {
+    control.rideHeight(savedRide.saved().height);
+    for (unsigned int i = 0; i < 4; ++i) control.trim(i, savedRide.saved().trim[i]);
+  } else {
+    Serial.println("Ride height storage unavailable or invalid; arming disabled");
   }
   commandQueue = xQueueCreate(16, sizeof(QueuedCommand));
   if (!commandQueue) {

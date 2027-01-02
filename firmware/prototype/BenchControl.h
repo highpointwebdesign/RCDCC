@@ -52,14 +52,14 @@ public:
     return controller_.setInverted(corner, value);
   }
 
-  bool drive(unsigned int value) {
-    if (value > 100) return false;
-    controller_.setDriveMode(value);
-    return true;
-  }
+  bool model(const Model& value) { return controller_.setModel(value); }
+
+  bool rideHeight(unsigned int value) { return controller_.setRideHeight(value); }
+  bool trim(unsigned int corner, int degrees) { return controller_.setTrim(corner, degrees); }
 
   bool test(unsigned int corner, bool lower, uint32_t now) {
-    if (!armed_ || !controller_.testAngle(corner, lower, testAngle_)) return false;
+    if (!armed_ || corner >= 4) return false;
+    testLower_ = lower;
     testCorner_ = corner;
     testStarted_ = now;
     testing_ = true;
@@ -69,7 +69,8 @@ public:
   bool output(unsigned int corner, float& angle) const {
     if (!armed_ || corner >= 4) return false;
     if (testing_) {
-      angle = corner == testCorner_ ? testAngle_ : ReactiveController::centerDegrees;
+      if (corner == testCorner_) return controller_.testAngle(corner, testLower_, angle);
+      angle = controller_.restAngle(corner);
       return true;
     }
     return controller_.angle(corner, angle);
@@ -77,7 +78,9 @@ public:
 
   bool armed() const { return armed_; }
   bool testing() const { return testing_; }
-  unsigned int driveMode() const { return controller_.getDriveMode(); }
+  const Model& model() const { return controller_.getModel(); }
+  unsigned int rideHeight() const { return controller_.getRideHeight(); }
+  int trim(unsigned int corner) const { return controller_.getTrim(corner); }
   const ImuTracker& imu() const { return imu_; }
   StatusLed statusLed() const {
     if (imu_.state() == ImuTracker::State::Fault) return StatusLed::Fast;
@@ -91,7 +94,7 @@ private:
   bool armed_ = false, testing_ = false;
   unsigned int testCorner_ = 0;
   uint32_t testStarted_ = 0;
-  float testAngle_ = 90.0f;
+  bool testLower_ = false;
 };
 
 }

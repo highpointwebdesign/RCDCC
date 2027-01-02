@@ -54,6 +54,10 @@
         .prototype-mode .servo { border-top: 1px solid #555; padding: .8rem 0; }
         .prototype-mode .servo h3 { font-size: 1.1rem; }
         .prototype-mode .servo .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+        .prototype-mode .trim-row { display: flex; align-items: center; gap: .5rem; padding: .25rem 0; }
+        .prototype-mode .trim-row span { flex: 1; }
+        .prototype-mode .trim-row strong { min-width: 3.5rem; text-align: center; }
+        .prototype-mode .trim-row .btn { min-width: 44px; min-height: 44px; }
         .prototype-mode #message, .prototype-mode #tuningMessage { overflow-wrap: anywhere; }
         .prototype-mode #tuningMessage { color: var(--text-primary); }
         .prototype-mode .btn-outline-light {

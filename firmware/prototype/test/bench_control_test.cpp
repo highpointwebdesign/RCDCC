@@ -1,6 +1,7 @@
 #include "../BenchControl.h"
-#include "../DriveSettings.h"
 #include "../InversionSettings.h"
+#include "../ModelSettings.h"
+#include "../RideSettings.h"
 
 #include <cassert>
 #include <cmath>
@@ -30,17 +31,17 @@ struct FakeStorage {
   }
 };
 
-struct FakeDriveStorage {
+struct FakeModelStorage {
   prototype::SettingsRead result = prototype::SettingsRead::Missing;
-  uint8_t value = 0;
+  uint64_t value = 0;
   bool failWrite = false;
   int writes = 0;
 
-  prototype::SettingsRead loadDrive(uint8_t& output) {
+  prototype::SettingsRead loadModel(uint64_t& output) {
     output = value;
     return result;
   }
-  bool saveDrive(uint8_t input) {
+  bool saveModel(uint64_t input) {
     ++writes;
     if (failWrite) return false;
     value = input;
@@ -49,32 +50,31 @@ struct FakeDriveStorage {
   }
 };
 
-static void testDriveStorage() {
-  FakeDriveStorage storage;
-  prototype::DriveSettings<FakeDriveStorage> settings(storage);
-  assert(settings.load() && settings.saved() == -1);
-  assert(settings.save(75) && settings.saved() == 75);
-  assert(settings.save(75) && storage.writes == 1);
-  assert(!settings.save(101) && settings.ready());
+static void testModelStorage() {
+  FakeModelStorage storage;
+  prototype::ModelSettings<FakeModelStorage> settings(storage);
+  assert(settings.load() && settings.saved().feel == 75);
+  prototype::Model model;
+  model.feel = -1;
+  model.speed = 1500;
+  model.decay = 95;
+  model.amount = 400;
+  model.range = 45;
+  model.balance = 100;
+  assert(settings.save(model) && settings.matches(model));
+  assert(settings.save(model) && storage.writes == 1);
 
-  prototype::DriveSettings<FakeDriveStorage> restarted(storage);
-  assert(restarted.load() && restarted.saved() == 75);
-  assert(restarted.save(0));
-  prototype::DriveSettings<FakeDriveStorage> zero(storage);
-  assert(zero.load() && zero.saved() == 0);
-  assert(zero.save(100));
-  prototype::DriveSettings<FakeDriveStorage> maximum(storage);
-  assert(maximum.load() && maximum.saved() == 100);
+  prototype::ModelSettings<FakeModelStorage> restarted(storage);
+  assert(restarted.load() && restarted.matches(model));
 
+  model.speed = 1501;
+  assert(!restarted.save(model) && restarted.ready());
+  model.speed = 900;
   storage.failWrite = true;
-  assert(!maximum.save(75) && !maximum.ready());
-  assert(!maximum.save(50));
-  storage.result = prototype::SettingsRead::Error;
-  prototype::DriveSettings<FakeDriveStorage> failedRead(storage);
-  assert(!failedRead.load());
-  storage.result = prototype::SettingsRead::Ok;
-  storage.value = 101;
-  prototype::DriveSettings<FakeDriveStorage> corrupt(storage);
+  assert(!restarted.save(model) && !restarted.ready());
+
+  storage.value = 0;
+  prototype::ModelSettings<FakeModelStorage> corrupt(storage);
   assert(!corrupt.load());
 }
 
@@ -112,6 +112,49 @@ static void testInversionStorage() {
   assert(!corrupt.load());
 }
 
+struct FakeRideStorage {
+  prototype::SettingsRead result = prototype::SettingsRead::Missing;
+  uint32_t value = 0;
+  bool failWrite = false;
+  int writes = 0;
+
+  prototype::SettingsRead loadRide(uint32_t& output) {
+    output = value;
+    return result;
+  }
+  bool saveRide(uint32_t input) {
+    ++writes;
+    if (failWrite) return false;
+    value = input;
+    result = prototype::SettingsRead::Ok;
+    return true;
+  }
+};
+
+static void testRideStorage() {
+  FakeRideStorage storage;
+  prototype::RideSettings<FakeRideStorage> settings(storage);
+  assert(settings.load() && settings.saved().height == 50);
+  prototype::Ride ride;
+  assert(settings.matches(ride));
+  ride.height = 100;
+  ride.trim[0] = -15;
+  ride.trim[3] = 15;
+  assert(settings.save(ride) && settings.save(ride) && storage.writes == 1);
+
+  prototype::RideSettings<FakeRideStorage> restarted(storage);
+  assert(restarted.load() && restarted.matches(ride));
+  assert(restarted.saved().trim[0] == -15 && restarted.saved().trim[3] == 15);
+
+  storage.failWrite = true;
+  ride.height = 0;
+  assert(!restarted.save(ride) && !restarted.ready());
+  storage.value = 101;
+  assert(!restarted.load());
+  storage.result = prototype::SettingsRead::Error;
+  assert(!restarted.load());
+}
+
 static void calibrate(BenchControl& control) {
   control.calibrate();
   assert(control.statusLed() == StatusLed::Slow);
@@ -131,7 +174,8 @@ static float output(const BenchControl& control, unsigned int corner) {
 
 int main() {
   testInversionStorage();
-  testDriveStorage();
+  testModelStorage();
+  testRideStorage();
   BenchControl control;
   float angle = 0;
   assert(!control.arm());
@@ -178,14 +222,12 @@ int main() {
   assert(control.statusLed() == StatusLed::Slow);
   assert(control.invert(0, true));
   assert(!control.invert(4, true));
-  assert(!control.drive(101));
-  assert(control.driveMode() == 50);
-  assert(control.drive(0));
-  assert(control.driveMode() == 0);
-  assert(!control.drive(101));
-  assert(control.driveMode() == 0);
-  assert(control.drive(100));
-  assert(control.driveMode() == 100);
+  prototype::Model custom;
+  custom.feel = -1;
+  custom.speed = 900;
+  assert(control.model(custom) && control.model().speed == 900);
+  custom.amount = 401;
+  assert(!control.model(custom) && control.model().amount == 280);
   assert(control.arm());
   assert(control.test(0, true, 0xfffffff0U));
   assert(output(control, 0) == 60.0f);
@@ -229,15 +271,16 @@ int main() {
 
   calibrate(control);
   assert(control.arm());
-  const ImuSample pitchingDown = {0, 0, 1, 10, 0, 0};
-  assert(control.sample(pitchingDown, 0.04f, 0));
-  assert(control.imu().frontDown() > 0.0f);
-  assert(!control.sample(pitchingDown, 0.101f, 101));
+  // A forward push while level reads the same way as braking: front down.
+  const ImuSample braking = {0, 0.2f, 1, 0, 0, 0};
+  assert(control.sample(braking, 0.02f, 0));
+  assert(control.imu().frontDown() > 11.0f);
+  assert(!control.sample(braking, 0.101f, 101));
   assert(!control.armed());
 
   calibrate(control);
   assert(control.arm());
-  const ImuSample rollingRightDown = {0, 0, 1, 0, 10, 0};
-  assert(control.sample(rollingRightDown, 0.04f, 0));
-  assert(control.imu().rightDown() > 0.0f);
+  const ImuSample cornering = {-0.2f, 0, 1, 0, 0, 0};
+  assert(control.sample(cornering, 0.02f, 0));
+  assert(control.imu().rightDown() > 11.0f);
 }

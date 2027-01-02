@@ -684,27 +684,89 @@
         <!-- Tuning Section -->
         <section id="tuning" class="page-section">
             <div class="prototype-only">
-                <h2 class="section-title">Tuning</h2>
+                <div class="section-title-row">
+                    <div class="d-flex align-items-center justify-content-between w-100 gap-2">
+                        <h2 class="section-title">Tuning</h2>
+                        <div class="d-flex gap-2">
+                            <button id="tuningArm" type="button" class="btn btn-warning" disabled>Arm</button>
+                            <button id="tuningDisarm" type="button" class="btn btn-outline-danger" disabled>Disarm</button>
+                        </div>
+                    </div>
+                </div>
                 <p id="tuningMessage" role="status" aria-live="polite"></p>
+                <div class="card mb-3">
+                    <div class="card-header card-header-dark">Motion Diagnostics</div>
+                    <div class="card-body">
+                        <p>Front-down tilt: <strong id="diagnosticFront">Unknown</strong><br>
+                        Right-down tilt: <strong id="diagnosticRight">Unknown</strong><br>
+                        Servo commands (front left, front right, rear left, rear right):
+                        <strong id="diagnosticAngles">Unknown</strong></p>
+                        <p>Servo angles are commands, not measured positions. Readings arrive about five times per second and may miss fast movement.</p>
+                        <div class="prototype-actions">
+                            <button id="diagnosticStart" type="button" class="btn btn-outline-light" disabled>Start recording</button>
+                            <button id="diagnosticStop" type="button" class="btn btn-outline-light" disabled>Stop recording</button>
+                            <button id="diagnosticSelect" type="button" class="btn btn-outline-light" disabled>Select readings</button>
+                        </div>
+                        <p id="diagnosticState" class="mt-2 mb-1" role="status">Not recording.</p>
+                        <label for="diagnosticLog" class="form-label">Recorded readings (select and copy to share)</label>
+                        <textarea id="diagnosticLog" class="form-control" rows="4" readonly></textarea>
+                    </div>
+                </div>
                 <div class="card mb-3">
                     <div class="card-header card-header-dark">Drive Mode</div>
                     <div class="card-body">
-                        <p>Current setting: <strong id="driveCurrent">Unknown</strong><br>
-                        Saved setting: <strong id="driveSaved">Unknown</strong></p>
-                        <label for="driveValue" class="form-label">Selected setting: <output id="driveSelected">50</output></label>
-                        <input id="driveValue" class="form-range" type="range" min="0" max="100" step="1" value="50" disabled>
-                        <div class="d-flex justify-content-between"><span>0: gentler</span><span>100: stronger</span></div>
+                        <p id="driveUnsupported" hidden>Update this board's firmware to use Drive Mode.</p>
+                        <p>Current: <strong id="driveCurrent">Unknown</strong> · <strong id="driveSaved">Unknown</strong></p>
+                        <div class="prototype-actions mb-3">
+                            <button id="driveModeAuto" type="button" class="btn btn-warning" disabled>Auto</button>
+                            <button id="driveModeCustom" type="button" class="btn btn-outline-light" disabled>Custom</button>
+                        </div>
+                        <div id="driveAutoGroup">
+                            <label for="driveFeel" class="form-label">Drive Mode: <output id="driveFeelSelected">75</output> (<span id="driveFeelLabel">Relaxed</span>)</label>
+                            <input id="driveFeel" class="form-range" type="range" min="0" max="100" step="1" value="75" disabled>
+                            <div class="d-flex justify-content-between"><span>Firm</span><span>Loose</span></div>
+                        </div>
+                        <div id="driveCustomGroup" hidden>
+                            <label for="driveSpeed" class="form-label">S – Speed (bounce speed): <output id="driveSpeedSelected">7.6</output></label>
+                            <input id="driveSpeed" class="form-range" type="range" min="50" max="1500" step="10" value="760" disabled>
+                            <label for="driveDamping" class="form-label">D – Damping (higher sways more): <output id="driveDampingSelected">0.79</output></label>
+                            <input id="driveDamping" class="form-range" type="range" min="5" max="95" step="1" value="79" disabled>
+                            <label for="driveAmount" class="form-label">M – Multiplier (motion amount): <output id="driveAmountSelected">2.8</output></label>
+                            <input id="driveAmount" class="form-range" type="range" min="10" max="400" step="10" value="280" disabled>
+                        </div>
+                        <div class="mt-3">
+                            <label for="driveRange" class="form-label">R – Range (most movement, degrees): <output id="driveRangeSelected">45</output></label>
+                            <input id="driveRange" class="form-range" type="range" min="0" max="45" step="1" value="45" disabled>
+                            <label for="driveBalance" class="form-label">B – Balance (50 even, higher moves rear more): <output id="driveBalanceSelected">50</output></label>
+                            <input id="driveBalance" class="form-range" type="range" min="0" max="100" step="1" value="50" disabled>
+                        </div>
                         <div class="prototype-actions mt-3">
                             <button id="driveApply" type="button" class="btn btn-warning" disabled>Apply Drive Mode</button>
                             <button id="driveSave" type="button" class="btn btn-outline-light" disabled>Save current setting</button>
                         </div>
-                        <p class="mt-3 mb-0">Save while disarmed to restore the setting after restart. Without a saved setting, it starts at 50. 0 still reacts. Higher settings can respond faster, move farther, and oscillate more. Front-to-back tuning reaches its maximum around 79; side-to-side keeps changing through 100. Applying while armed may move the horns.</p>
+                        <p class="mt-3 mb-0">Save while disarmed to keep these after restart. Applying while armed may move the horns. If rocking grows, disarm.</p>
+                    </div>
+                </div>
+                <div class="card mb-3">
+                    <div class="card-header card-header-dark">Ride Height</div>
+                    <div class="card-body">
+                        <p id="rideUnsupported" hidden>Update this board's firmware to use ride height.</p>
+                        <p>Current setting: <strong id="rideCurrent">Unknown</strong><br>
+                        Storage: <strong id="rideStored">Unknown</strong></p>
+                        <label for="rideValue" class="form-label">O – Ride height: <output id="rideSelected">50</output></label>
+                        <input id="rideValue" class="form-range" type="range" min="0" max="100" step="1" value="50" disabled>
+                        <div class="d-flex justify-content-between"><span>0: lowest</span><span>100: highest</span></div>
+                        <button id="rideApply" type="button" class="btn btn-warning mt-3" disabled>Apply ride height</button>
+                        <h3 class="h6 mt-4">Leveling trim</h3>
+                        <div id="trims"></div>
+                        <button id="rideSave" type="button" class="btn btn-outline-light mt-3" disabled>Save height and trim</button>
+                        <p class="mt-3 mb-0">50 is center. Below 25 or above 75, the motion gets smaller, and it stops at 0 and 100. Trim counts toward the same limit. Changes while armed move the servos. Save while disarmed.</p>
                     </div>
                 </div>
                 <div class="card mb-3">
                     <div class="card-header card-header-dark">Per-Servo Setup</div>
                     <div class="card-body">
-                        <p>Each test moves one servo 30° from center for 1.5 seconds, then returns to reactive control. The other servos center during the test.</p>
+                        <p>Each test moves one servo up to 30° from its ride height position for 1.5 seconds, then returns to reactive control. The other servos hold their ride height during the test.</p>
                         <div id="servos"></div>
                         <p class="mb-0">Inversion changes are saved on the ESP32 and can only be made while disarmed.</p>
                     </div>

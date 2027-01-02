@@ -93,13 +93,25 @@ class BenchClient {
             const status = JSON.parse(new TextDecoder().decode(bytes));
             if (!['ready', 'calibrating', 'fault'].includes(status.sensor) ||
                 typeof status.armed !== 'boolean' || typeof status.testing !== 'boolean' ||
-                !Number.isInteger(status.drive) || status.drive < 0 || status.drive > 100 ||
                 !['ready', 'fault'].includes(status.storage) ||
                 (status.storage === 'ready' &&
-                    (!Number.isInteger(status.savedDrive) || status.savedDrive < -1 || status.savedDrive > 100 ||
-                    !Array.isArray(status.inverted) || status.inverted.length !== 4 ||
+                    (!Array.isArray(status.inverted) || status.inverted.length !== 4 ||
                     !status.inverted.every(value => typeof value === 'boolean'))) ||
-                (status.storage === 'fault' && status.savedDrive !== null) ||
+                // Model: [auto position, speed, decay, amount, range, balance].
+                // Older firmware sends none, or five values that the app no longer edits.
+                (status.model !== undefined &&
+                    (!Array.isArray(status.model) || ![5, 6].includes(status.model.length) ||
+                    !status.model.every(value => Number.isInteger(value)) ||
+                    (status.model.length === 6 &&
+                        ![[-1, 100], [50, 1500], [5, 95], [10, 400], [0, 45], [0, 100]].every(([min, max], index) =>
+                            status.model[index] >= min && status.model[index] <= max)) ||
+                    typeof status.modelSaved !== 'boolean')) ||
+                // Older firmware sends no ride height fields.
+                (status.ride !== undefined &&
+                    (!Number.isInteger(status.ride) || status.ride < 0 || status.ride > 100 ||
+                    !Array.isArray(status.trim) || status.trim.length !== 4 ||
+                    !status.trim.every(value => Number.isInteger(value) && Math.abs(value) <= 15) ||
+                    typeof status.rideSaved !== 'boolean')) ||
                 !Number.isInteger(status.id) || typeof status.result !== 'string') {
                 throw new Error('Incomplete prototype status.');
             }

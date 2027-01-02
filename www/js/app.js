@@ -98,8 +98,8 @@ window.addEventListener('beforeunload', function(event) {
         // ==================== Version Configuration ====================
         // Keep this value human-readable for the About screen.
         // `node build-version.js` refreshes these constants from package.json before builds.
-        const APP_VERSION = '1.1.704';
-        const BUILD_DATE = '2026-12-31';
+        const APP_VERSION = '1.1.715';
+        const BUILD_DATE = '2027-01-02';
         
         // BLE manager is optional and only available when bluetooth.js is loaded.
         const bleManager = window.BluetoothManager ? new window.BluetoothManager() : null;

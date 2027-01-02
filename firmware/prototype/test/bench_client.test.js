@@ -29,8 +29,8 @@ function fakeBle(mtu = 247) {
 }
 
 const status = (id = -1, result = 'calibrating') => ({
-    sensor: 'ready', armed: false, testing: false, storage: 'ready', drive: 50,
-    inverted: [false, false, false, false], savedDrive: -1, id, result
+    sensor: 'ready', armed: false, testing: false, storage: 'ready',
+    inverted: [false, false, false, false], id, result
 });
 
 test('waits for the matching command acknowledgement, not the GATT write', async () => {
@@ -120,29 +120,32 @@ test('requires complete inversion settings or an explicit storage fault', async 
     const received = [];
     const client = new BenchClient(ble, value => received.push(value), () => {});
     await client.connect();
-    ble.notify({ ...status(), storage: 'fault', inverted: undefined, savedDrive: null });
+    ble.notify({ ...status(), storage: 'fault', inverted: undefined });
     assert.equal(received[0].storage, 'fault');
     ble.notify({ ...status(), inverted: [true, false] });
     assert.equal(client.ready, false);
     assert.equal(ble.disconnected, true);
 });
 
-test('requires a valid saved Drive Mode or explicit storage fault', async () => {
+test('validates the motion model when a board reports one', async () => {
+    const model = [75, 760, 21, 280, 45, 50];
+    for (const bad of [{ model }, { model: [101, 760, 21, 280, 45, 50], modelSaved: true },
+        { model: [75, 760, 21, 280, 46, 50], modelSaved: true }, { model: [75, 760], modelSaved: true }]) {
+        const ble = fakeBle();
+        const client = new BenchClient(ble, () => {}, () => {});
+        await client.connect();
+        ble.notify({ ...status(), ...bad });
+        assert.equal(client.ready, false);
+    }
     const ble = fakeBle();
     const client = new BenchClient(ble, () => {}, () => {});
     await client.connect();
-    ble.notify({ ...status(), savedDrive: 101 });
-    assert.equal(client.ready, false);
-    assert.equal(ble.disconnected, true);
-});
-
-test('requires a valid reported Drive Mode', async () => {
-    const ble = fakeBle();
-    const client = new BenchClient(ble, () => {}, () => {});
-    await client.connect();
-    ble.notify({ ...status(), drive: 101 });
-    assert.equal(client.ready, false);
-    assert.equal(ble.disconnected, true);
+    ble.notify({ ...status(), model: [-1, 890, 22, 280, 0, 100], modelSaved: false });
+    assert.equal(client.ready, true);
+    // A board still on the five-value firmware stays connected.
+    ble.notify({ ...status(), model: [75, 760, 21, 280, 77], modelSaved: true });
+    assert.equal(client.ready, true);
+    await client.stop();
 });
 
 test('disconnects again if a stopped connection completes late', async () => {

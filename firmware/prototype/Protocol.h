@@ -4,9 +4,11 @@
 #include <ArduinoJson.h>
 #include <cstring>
 
+#include "ModelSettings.h"
+
 namespace prototype {
 
-enum class CommandType { Calibrate, Arm, Disarm, Invert, Drive, SaveDrive, Test };
+enum class CommandType { Calibrate, Arm, Disarm, Invert, Drive, SaveDrive, Test, Height, Trim, SaveRide };
 
 struct Command {
   unsigned int id = 0xffffffffU;
@@ -14,6 +16,8 @@ struct Command {
   unsigned int corner = 0;
   unsigned int value = 0;
   bool flag = false;
+  int trim = 0;
+  Model model;
 };
 
 inline const char* parseCommand(const char* payload, Command& command) {
@@ -33,10 +37,20 @@ inline const char* parseCommand(const char* payload, Command& command) {
     command.type = CommandType::Invert;
     command.corner = doc["corner"].as<unsigned int>();
     command.flag = doc["value"].as<bool>();
-  } else if (std::strcmp(name, "drive") == 0 || std::strcmp(name, "save_drive") == 0) {
-    if (!doc["value"].is<unsigned int>() || doc["value"].as<unsigned int>() > 100) return "invalid_drive";
-    command.type = std::strcmp(name, "drive") == 0 ? CommandType::Drive : CommandType::SaveDrive;
-    command.value = doc["value"].as<unsigned int>();
+  } else if (std::strcmp(name, "drive") == 0) {
+    if (!doc["feel"].is<int>() || !doc["speed"].is<unsigned int>() || !doc["decay"].is<unsigned int>() ||
+        !doc["amount"].is<unsigned int>() || !doc["range"].is<unsigned int>() ||
+        !doc["balance"].is<unsigned int>()) return "invalid_drive";
+    command.type = CommandType::Drive;
+    command.model.feel = doc["feel"].as<int>();
+    command.model.speed = doc["speed"].as<unsigned int>();
+    command.model.decay = doc["decay"].as<unsigned int>();
+    command.model.amount = doc["amount"].as<unsigned int>();
+    command.model.range = doc["range"].as<unsigned int>();
+    command.model.balance = doc["balance"].as<unsigned int>();
+    if (!validModel(command.model)) return "invalid_drive";
+  } else if (std::strcmp(name, "save_drive") == 0) {
+    command.type = CommandType::SaveDrive;
   } else if (std::strcmp(name, "test") == 0) {
     if (!doc["corner"].is<unsigned int>() || doc["corner"].as<unsigned int>() >= 4) return "invalid_test";
     const char* direction = doc["direction"].as<const char*>();
@@ -46,7 +60,20 @@ inline const char* parseCommand(const char* payload, Command& command) {
     command.type = CommandType::Test;
     command.corner = doc["corner"].as<unsigned int>();
     command.flag = std::strcmp(direction, "lower") == 0;
-  } else return "unknown_command";
+  } else if (std::strcmp(name, "height") == 0) {
+    if (!doc["value"].is<unsigned int>() || doc["value"].as<unsigned int>() > 100) return "invalid_height";
+    command.type = CommandType::Height;
+    command.value = doc["value"].as<unsigned int>();
+  } else if (std::strcmp(name, "trim") == 0) {
+    if (!doc["corner"].is<unsigned int>() || doc["corner"].as<unsigned int>() >= 4 ||
+        !doc["value"].is<int>() || doc["value"].as<int>() < -15 || doc["value"].as<int>() > 15) {
+      return "invalid_trim";
+    }
+    command.type = CommandType::Trim;
+    command.corner = doc["corner"].as<unsigned int>();
+    command.trim = doc["value"].as<int>();
+  } else if (std::strcmp(name, "save_ride") == 0) command.type = CommandType::SaveRide;
+  else return "unknown_command";
   return nullptr;
 }
 

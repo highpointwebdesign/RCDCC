@@ -37,14 +37,34 @@
     </div>
     <div class="panel">
         <h2>Drive Mode</h2>
-        <p>Current setting: <strong id="driveCurrent">Unknown</strong><br>
-        Saved setting: <strong id="driveSaved">Unknown</strong></p>
-        <label for="driveValue" class="form-label">Selected setting: <output id="driveSelected">50</output></label>
-        <input id="driveValue" class="form-range" type="range" min="0" max="100" step="1" value="50" disabled>
-        <div class="d-flex justify-content-between"><span>0: gentler</span><span>100: stronger</span></div>
+        <p id="driveUnsupported" hidden>Update this board's firmware to use Drive Mode.</p>
+        <p>Current: <strong id="driveCurrent">Unknown</strong> · <strong id="driveSaved">Unknown</strong></p>
+        <div class="actions mb-3">
+            <button id="driveModeAuto" class="btn btn-warning" disabled>Auto</button>
+            <button id="driveModeCustom" class="btn btn-outline-light" disabled>Custom</button>
+        </div>
+        <div id="driveAutoGroup">
+            <label for="driveFeel" class="form-label">Drive Mode: <output id="driveFeelSelected">75</output> (<span id="driveFeelLabel">Relaxed</span>)</label>
+            <input id="driveFeel" class="form-range" type="range" min="0" max="100" step="1" value="75" disabled>
+            <div class="d-flex justify-content-between"><span>Firm</span><span>Loose</span></div>
+        </div>
+        <div id="driveCustomGroup" hidden>
+            <label for="driveSpeed" class="form-label">S – Speed (bounce speed): <output id="driveSpeedSelected">7.6</output></label>
+            <input id="driveSpeed" class="form-range" type="range" min="50" max="1500" step="10" value="760" disabled>
+            <label for="driveDamping" class="form-label">D – Damping (higher sways more): <output id="driveDampingSelected">0.79</output></label>
+            <input id="driveDamping" class="form-range" type="range" min="5" max="95" step="1" value="79" disabled>
+            <label for="driveAmount" class="form-label">M – Multiplier (motion amount): <output id="driveAmountSelected">2.8</output></label>
+            <input id="driveAmount" class="form-range" type="range" min="10" max="400" step="10" value="280" disabled>
+        </div>
+        <div class="mt-3">
+            <label for="driveRange" class="form-label">R – Range (most movement, degrees): <output id="driveRangeSelected">45</output></label>
+            <input id="driveRange" class="form-range" type="range" min="0" max="45" step="1" value="45" disabled>
+            <label for="driveBalance" class="form-label">B – Balance (50 even, higher moves rear more): <output id="driveBalanceSelected">50</output></label>
+            <input id="driveBalance" class="form-range" type="range" min="0" max="100" step="1" value="50" disabled>
+        </div>
         <button id="driveApply" class="btn btn-warning mt-3" disabled>Apply Drive Mode</button>
         <button id="driveSave" class="btn btn-outline-light mt-3" disabled>Save current setting</button>
-        <p class="mt-3 mb-0">Apply changes the current response; save it while disarmed to restore it after restart. Without a saved setting, it starts at 50. 0 still reacts. Higher settings can respond faster, move farther, and oscillate more. Front-to-back tuning reaches its maximum around 79; side-to-side keeps changing through 100. Applying a change while armed may move the horns.</p>
+        <p class="mt-3 mb-0">Save while disarmed to keep these after restart. Applying while armed may move the horns. If rocking grows, disarm.</p>
     </div>
     <div class="panel">
         <h2>Servo controls</h2>
